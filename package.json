@@ -1,0 +1,17 @@
+{
+  "name": "tank-arena",
+  "version": "1.0.0",
+  "description": "Tank Arena – Multiplayer-Panzerspiel für den Browser im lokalen WLAN",
+  "main": "server/index.js",
+  "private": true,
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test/test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

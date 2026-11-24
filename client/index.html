@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tank Arena</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- Verbindungsaufbau -->
+  <section id="screen-connect" class="screen active">
+    <div class="card glass center-card">
+      <div class="spinner"></div>
+      <p class="muted">Verbinde mit dem Server …</p>
+    </div>
+  </section>
+
+  <!-- Namenseingabe -->
+  <section id="screen-name" class="screen">
+    <div class="card glass center-card name-card">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="64" height="64">
+          <defs>
+            <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a66bff"/>
+            </linearGradient>
+          </defs>
+          <rect x="8" y="14" width="48" height="10" rx="5" fill="#1b2130"/>
+          <rect x="8" y="40" width="48" height="10" rx="5" fill="#1b2130"/>
+          <rect x="12" y="20" width="40" height="24" rx="8" fill="#2c3446"/>
+          <circle cx="30" cy="32" r="9" fill="url(#lg)"/>
+          <rect x="34" y="29" width="24" height="6" rx="3" fill="url(#lg)"/>
+        </svg>
+      </div>
+      <h1 class="title">Tank Arena</h1>
+      <p class="subtitle">Multiplayer-Panzerduell im lokalen WLAN</p>
+      <form id="name-form" autocomplete="off">
+        <label for="name-input" class="field-label">Dein Name</label>
+        <input id="name-input" class="input" maxlength="16" placeholder="z. B. Blitz" spellcheck="false">
+        <button class="btn primary wide" type="submit">Beitreten</button>
+      </form>
+      <p id="name-error" class="error" role="alert"></p>
+    </div>
+  </section>
+
+  <!-- Warten, während eine Partie läuft -->
+  <section id="screen-wait" class="screen">
+    <div class="card glass center-card">
+      <div class="spinner"></div>
+      <h2>Spiel läuft, bitte warten</h2>
+      <p class="muted">Sobald die aktuelle Partie vorbei ist, kannst du der Lobby beitreten.</p>
+    </div>
+  </section>
+
+  <!-- Lobby -->
+  <section id="screen-lobby" class="screen">
+    <div class="lobby-wrap">
+      <header class="lobby-header">
+        <h1 class="title small">Tank Arena</h1>
+        <span class="pill" id="lobby-count">0 / 8 Spieler</span>
+      </header>
+      <div class="lobby-grid">
+        <div class="card glass">
+          <h2>Spieler</h2>
+          <ul id="player-list" class="player-list"></ul>
+          <h3>Deine Farbe</h3>
+          <div id="palette" class="palette"></div>
+        </div>
+        <div class="card glass">
+          <h2>Einstellungen <span id="host-lock" class="lock-badge">nur der Host kann ändern</span></h2>
+          <div class="setting">
+            <span class="field-label">Spielmodus</span>
+            <div class="segmented" id="seg-mode">
+              <button type="button" data-v="ffa">Alle gegen alle</button>
+              <button type="button" data-v="teams">2 Teams</button>
+            </div>
+          </div>
+          <div class="setting">
+            <span class="field-label">Siegbedingung</span>
+            <div class="segmented" id="seg-wintype">
+              <button type="button" data-v="kills">Abschüsse</button>
+              <button type="button" data-v="time">Zeitlimit</button>
+            </div>
+          </div>
+          <div class="setting">
+            <span class="field-label" id="value-label">Abschüsse bis zum Sieg</span>
+            <div class="chips" id="chips-value"></div>
+          </div>
+          <div id="teams-panel" class="teams-panel hidden">
+            <div class="teams-cols">
+              <div class="team-col" id="team-col-0"><h4></h4><ul></ul></div>
+              <div class="team-col" id="team-col-1"><h4></h4><ul></ul></div>
+            </div>
+            <button type="button" id="btn-shuffle" class="btn ghost">Teams neu mischen</button>
+          </div>
+          <button type="button" id="btn-start" class="btn primary wide big">Spiel starten</button>
+          <p id="start-hint" class="hint"></p>
+        </div>
+      </div>
+      <p class="controls-hint">
+        <kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> drehen ·
+        <kbd>↑</kbd><kbd>↓</kbd> / <kbd>W</kbd><kbd>S</kbd> fahren ·
+        <kbd>Leertaste</kbd> schießen
+      </p>
+    </div>
+  </section>
+
+  <!-- Spiel -->
+  <section id="screen-game" class="screen">
+    <div id="hud-top" class="hud-top">
+      <div id="hud-status" class="hud-status"></div>
+      <div id="hud-scores" class="hud-scores"></div>
+    </div>
+    <div id="game-area" class="game-area">
+      <canvas id="game-canvas"></canvas>
+      <div id="hud-killfeed" class="killfeed"></div>
+      <div id="hud-powerups" class="hud-powerups"></div>
+      <div id="hud-respawn" class="hud-respawn hidden"></div>
+      <div id="hud-help" class="hud-help glass">
+        <kbd>←</kbd><kbd>→</kbd> drehen · <kbd>↑</kbd><kbd>↓</kbd> fahren · <kbd>Leertaste</kbd> schießen
+      </div>
+    </div>
+  </section>
+
+  <!-- Ergebnis -->
+  <div id="results" class="overlay hidden">
+    <div class="card glass results-card">
+      <div class="trophy" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="44" height="44"><path fill="currentColor" d="M5 3h14v2h3v3a5 5 0 0 1-5 5h-.3A6 6 0 0 1 13 16.9V19h4v2H7v-2h4v-2.1A6 6 0 0 1 7.3 13H7a5 5 0 0 1-5-5V5h3V3Zm0 4H4v1a3 3 0 0 0 2.2 2.9A6 6 0 0 1 5 9V7Zm14 0v2c0 .7-.1 1.3-.3 1.9A3 3 0 0 0 20 8V7h-1Z"/></svg>
+      </div>
+      <h1 id="results-title" class="results-title"></h1>
+      <p id="results-sub" class="muted"></p>
+      <div id="results-teams" class="results-teams"></div>
+      <table class="ranking">
+        <thead><tr><th>#</th><th>Spieler</th><th>Abschüsse</th><th>Tode</th></tr></thead>
+        <tbody id="results-body"></tbody>
+      </table>
+      <button type="button" id="btn-lobby" class="btn primary wide">Zurück zur Lobby</button>
+      <p id="results-wait" class="hint">Warte auf den Host …</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="game.js"></script>
+  <script src="lobby.js"></script>
+</body>
+</html>
