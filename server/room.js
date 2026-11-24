@@ -37,6 +37,7 @@ class Room {
     this.settings = { mode: 'ffa', winType: 'kills', kills: 10, minutes: 5 };
     this.game = null;
     this.lastResult = null;
+    this.joinUrl = null; // z. B. http://192.168.1.23:3000 (setzt index.js)
   }
 
   /** Host ist immer der am längsten verbundene Spieler. */
@@ -50,7 +51,7 @@ class Room {
   connect(ws) {
     this.clients.add(ws);
     ws.playerId = null;
-    send(ws, { t: 'hello', phase: this.phase });
+    send(ws, { t: 'hello', phase: this.phase, joinUrl: this.joinUrl });
     ws.on('message', (data) => this.onMessage(ws, data));
     ws.on('close', () => this.disconnect(ws));
     ws.on('error', () => {});
@@ -220,6 +221,7 @@ class Room {
       killOptions: C.KILL_OPTIONS,
       timeOptions: C.TIME_OPTIONS,
       maxPlayers: C.MAX_PLAYERS,
+      joinUrl: this.joinUrl,
     };
   }
 

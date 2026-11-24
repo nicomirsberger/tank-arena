@@ -6,7 +6,48 @@ Gesteuert wird nur mit der Tastatur, es gibt keinen Ton.
 
 ---
 
-## Schritt-für-Schritt-Anleitung (für Anfänger)
+## Schnellstart per Doppelklick (ohne Terminal)
+
+Nur der Mac, auf dem der Server läuft, braucht diese Schritte. Alle anderen öffnen nur eine Adresse im Browser.
+
+### 1. Spiel auf den Mac holen (einmalig)
+
+- Auf der GitHub-Seite des Projekts auf **Code → Download ZIP** klicken.
+- Die ZIP-Datei im Ordner „Downloads“ doppelklicken. Es entsteht ein Ordner `tank-arena-main`.
+- Den Ordner an einen festen Platz ziehen, z. B. in „Dokumente“.
+
+### 2. Starten
+
+Im Ordner **`Tank Arena starten.command`** doppelklicken. Das Skript erledigt dann alles selbst:
+
+- Fehlt **Node.js**, fragt es, ob Node.js automatisch heruntergeladen werden soll.
+  Node.js wird nur in den Spielordner gelegt (unsichtbarer Ordner `.node`), am System wird nichts verändert.
+- Beim ersten Start wird die Abhängigkeit `ws` installiert. Dafür ist einmalig eine Internetverbindung nötig.
+- Der Server startet und das Spiel **öffnet sich automatisch im Browser**.
+
+Es öffnet sich dabei ein Terminal-Fenster, in das du aber nichts eintippen musst. Das Fenster zeigt nur an, dass der Server läuft.
+
+> **Beim allerersten Doppelklick** meldet macOS eventuell, dass die Datei „nicht geöffnet werden kann“,
+> weil sie aus dem Internet stammt. Dann: **Systemeinstellungen → Datenschutz & Sicherheit**,
+> ganz nach unten scrollen und bei „Tank Arena starten.command“ auf **Dennoch öffnen** klicken.
+> (Bei älteren macOS-Versionen reicht: Rechtsklick auf die Datei → **Öffnen**.) Das ist nur einmal nötig.
+>
+> Fragt macOS, ob „node“ **eingehende Verbindungen** annehmen darf: **Erlauben** klicken,
+> sonst können die anderen Macs nicht beitreten.
+
+### 3. Mitspieler einladen
+
+In der Lobby steht oben rechts die Adresse für die Mitspieler, z. B. `http://192.168.178.23:3000`.
+Mit **Kopieren** landet sie in der Zwischenablage und kann per Nachricht verschickt werden.
+Alle Macs müssen **im selben WLAN** sein.
+
+### 4. Beenden
+
+Das Terminal-Fenster schließen. Damit wird auch der Server beendet.
+
+---
+
+## Alternative: Start über das Terminal
 
 ### 1. Node.js installieren (nur auf dem Server-Mac, einmalig)
 
@@ -115,6 +156,7 @@ Dein Panzer fährt dann nicht ungewollt weiter.
 
 ```
 tank-arena/
+├── Tank Arena starten.command   Start per Doppelklick (macOS)
 ├── package.json        Start- und Testbefehle, einzige Abhängigkeit: ws
 ├── README.md           diese Anleitung
 ├── server/
@@ -171,6 +213,8 @@ Der Test startet einen eigenen Server und verbindet bis zu 9 simulierte Spieler 
 
 | Problem | Lösung |
 |---|---|
+| Doppelklick auf die `.command`-Datei: „keine Berechtigung“ | Einmalig im Terminal im Spielordner ausführen: `chmod +x "Tank Arena starten.command"` |
+| Der Node.js-Download klappt nicht | Node.js (LTS) von <https://nodejs.org> normal installieren und das Spiel erneut per Doppelklick starten |
 | `Port 3000 ist schon belegt` | Läuft der Server schon in einem anderen Terminal? Sonst anderen Port nehmen: `PORT=3001 npm start` |
 | Andere Macs können die Seite nicht öffnen | Gleiches WLAN? Firewall-Abfrage erlaubt? (Systemeinstellungen → Netzwerk → Firewall) Gast-WLANs blockieren oft Verbindungen zwischen Geräten. |
 | Mehrere Adressen werden angezeigt | Meist ist die erste (WLAN, `en0`) richtig. Sonst die anderen ausprobieren. |

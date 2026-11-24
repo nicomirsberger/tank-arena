@@ -43,6 +43,7 @@
       </form>
       <p id="name-error" class="error" role="alert"></p>
     </div>
+    <p id="name-join" class="join-hint hidden"></p>
   </section>
 
   <!-- Warten, während eine Partie läuft -->
@@ -59,7 +60,14 @@
     <div class="lobby-wrap">
       <header class="lobby-header">
         <h1 class="title small">Tank Arena</h1>
-        <span class="pill" id="lobby-count">0 / 8 Spieler</span>
+        <div class="header-right">
+          <div id="join-box" class="join-box glass hidden">
+            <span class="field-label">Mitspieler öffnen</span>
+            <code id="join-url"></code>
+            <button type="button" id="btn-copy" class="btn ghost small">Kopieren</button>
+          </div>
+          <span class="pill" id="lobby-count">0 / 8 Spieler</span>
+        </div>
       </header>
       <div class="lobby-grid">
         <div class="card glass">

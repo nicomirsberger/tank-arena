@@ -72,6 +72,8 @@ function createServer({ port = 3000, host = '0.0.0.0' } = {}) {
   const room = new Room();
   const httpServer = http.createServer(serveStatic);
   const wss = new WebSocketServer({ server: httpServer, maxPayload: 4096 });
+  // Fehler wie "Port belegt" behandelt der HTTP-Server (siehe unten), hier nur nicht abstürzen
+  wss.on('error', () => {});
   wss.on('connection', (ws) => {
     // Nagle-Algorithmus aus: kleine Pakete sofort senden (geringere Latenz)
     if (ws._socket && ws._socket.setNoDelay) ws._socket.setNoDelay(true);
@@ -82,6 +84,9 @@ function createServer({ port = 3000, host = '0.0.0.0' } = {}) {
     httpServer.once('error', reject);
     httpServer.listen(port, host, () => {
       const actualPort = httpServer.address().port;
+      // Adresse für Mitspieler (wird in der Lobby angezeigt)
+      const addrs = lanAddresses();
+      room.joinUrl = addrs.length ? `http://${addrs[0].address}:${actualPort}` : null;
       resolve({
         port: actualPort,
         room,
@@ -112,7 +117,7 @@ if (require.main === module) {
       }
       console.log(`  Auf diesem Mac:  http://localhost:${p}`);
       console.log('');
-      console.log('  Beenden mit Ctrl + C');
+      console.log('  Beenden: dieses Fenster schließen oder Ctrl + C drücken');
       console.log('');
     })
     .catch((err) => {

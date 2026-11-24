@@ -51,6 +51,7 @@
     switch (msg.t) {
       case 'hello':
         state.phase = msg.phase;
+        showJoinUrl(msg.joinUrl);
         showScreen(msg.phase === 'lobby' ? 'name' : 'wait');
         break;
       case 'phase':
@@ -67,6 +68,7 @@
         break;
       case 'lobby':
         state.lobby = msg;
+        showJoinUrl(msg.joinUrl);
         renderLobby();
         if (state.result) renderResultButton();
         break;
@@ -131,6 +133,39 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
   }
+
+  // ------------------------------------------------------------------ Adresse für Mitspieler
+
+  function showJoinUrl(url) {
+    $('#join-box').classList.toggle('hidden', !url);
+    $('#name-join').classList.toggle('hidden', !url);
+    if (!url) return;
+    $('#join-url').textContent = url;
+    $('#name-join').innerHTML = `Mitspieler öffnen im selben WLAN: <code>${escapeHtml(url)}</code>`;
+  }
+
+  /** In die Zwischenablage kopieren – mit Rückfallweg für http:// im LAN (kein "sicherer Kontext"). */
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise((resolve, reject) => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) resolve(); else reject(new Error('copy'));
+    });
+  }
+
+  $('#btn-copy').addEventListener('click', () => {
+    const url = $('#join-url').textContent;
+    copyText(url)
+      .then(() => toast('Adresse kopiert – schick sie deinen Mitspielern.'))
+      .catch(() => toast('Kopieren nicht möglich – bitte die Adresse abschreiben.'));
+  });
 
   // ------------------------------------------------------------------ Namenseingabe
 
