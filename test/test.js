@@ -171,6 +171,30 @@ test('Karte: 300 zufällige Karten sind symmetrisch, zusammenhängend, Startzone
   }
 });
 
+test('Netzwerk: richtige WLAN-Adresse wird angezeigt (nicht VPN/Docker/169.254)', async () => {
+  const os = require('os');
+  const { lanAddresses } = require('../server/index');
+  const orig = os.networkInterfaces;
+  const v4 = (address) => ({ family: 'IPv4', address, internal: false });
+  const cases = [
+    // [Schnittstellen, erwartete erste Adresse]
+    [{ lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }], utun3: [v4('10.8.0.5')], en0: [v4('192.168.178.23')] }, '192.168.178.23'],
+    [{ bridge100: [v4('192.168.2.1')], en0: [v4('192.168.1.40')] }, '192.168.1.40'],
+    [{ en0: [v4('169.254.10.2')], en1: [v4('10.0.0.12')] }, '10.0.0.12'],
+    [{ docker0: [v4('172.17.0.1')], utun0: [v4('100.101.1.2')], en5: [v4('192.168.0.7')] }, '192.168.0.7'],
+  ];
+  try {
+    for (const [ifaces, expected] of cases) {
+      os.networkInterfaces = () => ifaces;
+      const list = lanAddresses();
+      assert.strictEqual(list[0].address, expected, JSON.stringify(list));
+      assert.ok(list.every((x) => !x.address.startsWith('169.254.') && x.address !== '127.0.0.1'));
+    }
+  } finally {
+    os.networkInterfaces = orig;
+  }
+});
+
 test('Lobby: Namen, Duplikate, Farben, Host, Volle Lobby', async () => {
   const env = await setup(0);
   const { srv } = env;

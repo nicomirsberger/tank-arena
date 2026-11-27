@@ -211,6 +211,27 @@ Der Test startet einen eigenen Server und verbindet bis zu 9 simulierte Spieler 
 
 ## Problemlösung
 
+### Mitspieler sehen „Verbindung kann nicht hergestellt werden“
+
+Im Fenster des Servers erscheint bei jedem Gerät, das ihn erreicht, die Zeile
+`✓ Gerät 192.168.… hat den Server erreicht.` Erscheint sie nicht, kommt die Anfrage gar nicht an.
+Dann der Reihe nach prüfen:
+
+1. **Firewall:** Das Startskript prüft die macOS-Firewall und bietet eine Freigabe an.
+   Von Hand geht es so: **Systemeinstellungen → Netzwerk → Firewall → Optionen**,
+   bei **node** „Eingehende Verbindungen erlauben“ einstellen und „Alle eingehenden Verbindungen blockieren“ ausschalten.
+   Zum Test kann die Firewall kurz ganz ausgeschaltet werden.
+2. **Richtige Adresse:** Die Adresse aus der Lobby (oben rechts) verwenden, **mit `http://`** am Anfang und **`:3000`** am Ende,
+   z. B. `http://192.168.178.23:3000`. Klappt sie nicht, die angezeigten **Alternativen** probieren.
+3. **Gleiches WLAN:** Alle Macs müssen im selben Netz sein, nicht einer im Gast-WLAN und einer im normalen WLAN.
+4. **Gast-WLAN / Geräteisolation:** Gast-WLANs, Hotel-, Schul- und Firmennetze verbieten oft Verbindungen zwischen Geräten.
+   Dann ein normales Heim-WLAN nehmen oder einen **persönlichen Hotspot** vom Handy, mit dem sich alle Macs verbinden.
+   Bei der FRITZ!Box die Einstellung „Die unter WLAN angezeigten Geräte dürfen untereinander kommunizieren“ aktivieren.
+5. **VPN:** Ein aktives VPN (auf dem Server-Mac oder bei Mitspielern) kann das lokale Netz blockieren. VPN kurz ausschalten.
+6. **Test auf dem Server-Mac:** Öffnet die LAN-Adresse (nicht `localhost`) auf dem Server-Mac selbst die Seite,
+   läuft der Server richtig, und das Problem liegt an Firewall oder WLAN.
+
+
 | Problem | Lösung |
 |---|---|
 | Doppelklick auf die `.command`-Datei: „keine Berechtigung“ | Einmalig im Terminal im Spielordner ausführen: `chmod +x "Tank Arena starten.command"` |

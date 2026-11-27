@@ -168,6 +168,7 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
   user-select: all; -webkit-user-select: all;
 }
 .btn.small { padding: 6px 12px; font-size: 13px; }
+.join-alt { text-align: right; margin-top: -8px; font-size: 13px; }
 .join-hint { color: var(--muted); font-size: 14px; margin: 0; text-align: center; }
 .join-hint code { font: 600 14px ui-monospace, "SF Mono", Menlo, monospace; color: #9ee9f7; user-select: all; -webkit-user-select: all; }
 .pill {

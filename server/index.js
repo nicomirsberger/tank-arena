@@ -56,21 +56,51 @@ function lanAddresses() {
   for (const [name, list] of Object.entries(os.networkInterfaces())) {
     for (const info of list || []) {
       const v4 = info.family === 'IPv4' || info.family === 4;
-      if (v4 && !info.internal) result.push({ name, address: info.address });
+      if (!v4 || info.internal) continue;
+      // 169.254.x.x = Selbstzuweisung ohne Router -> für Mitspieler nutzlos
+      if (info.address.startsWith('169.254.')) continue;
+      result.push({ name, address: info.address, score: addressScore(name, info.address) });
     }
   }
-  // WLAN-Schnittstelle des Macs (en0) nach vorne
-  result.sort((a, b) => (a.name === 'en0' ? -1 : b.name === 'en0' ? 1 : 0));
+  // Beste Adresse zuerst (echtes WLAN/LAN vor VPN, Docker, Internetfreigabe ...)
+  result.sort((a, b) => b.score - a.score);
   return result;
+}
+
+/** Bewertet, wie wahrscheinlich eine Adresse die richtige fürs WLAN ist. */
+function addressScore(name, address) {
+  let score = 0;
+  const [a, b] = address.split('.').map(Number);
+  const privateLan = a === 192 && b === 168 || a === 10 || (a === 172 && b >= 16 && b <= 31);
+  if (privateLan) score += 10;
+  if (a === 100 && b >= 64 && b <= 127) score -= 5; // Carrier-NAT / Tailscale
+  // Virtuelle Schnittstellen: VPN, Docker, VMs, Internetfreigabe, AirDrop ...
+  if (/^(utun|tun|tap|ppp|ipsec|wg|tailscale|zt|bridge|vmnet|vboxnet|docker|veth|br-|awdl|llw|anpi|gif|stf|ap\d)/i.test(name)) score -= 20;
+  if (/^en\d/.test(name)) score += 5;        // macOS: en0 = WLAN (MacBook), en1.. = weitere
+  if (name === 'en0') score += 3;
+  if (/^(wlan|wl|eth)/i.test(name)) score += 4; // Linux/Windows-Namen
+  return score;
 }
 
 /**
  * Erzeugt und startet den Server.
  * @returns {Promise<{port:number, room:Room, close:Function}>}
  */
-function createServer({ port = 3000, host = '0.0.0.0' } = {}) {
+function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null } = {}) {
   const room = new Room();
-  const httpServer = http.createServer(serveStatic);
+  // Diagnose: meldet, sobald ein anderes Gerät den Server erreicht
+  const seen = new Set();
+  const noteClient = (socket) => {
+    if (!onRemoteClient || !socket) return;
+    const ip = String(socket.remoteAddress || '').replace(/^::ffff:/, '');
+    if (!ip || ip === '127.0.0.1' || ip === '::1' || seen.has(ip)) return;
+    seen.add(ip);
+    onRemoteClient(ip);
+  };
+  const httpServer = http.createServer((req, res) => {
+    noteClient(req.socket);
+    serveStatic(req, res);
+  });
   const wss = new WebSocketServer({ server: httpServer, maxPayload: 4096 });
   // Fehler wie "Port belegt" behandelt der HTTP-Server (siehe unten), hier nur nicht abstürzen
   wss.on('error', () => {});
@@ -86,7 +116,8 @@ function createServer({ port = 3000, host = '0.0.0.0' } = {}) {
       const actualPort = httpServer.address().port;
       // Adresse für Mitspieler (wird in der Lobby angezeigt)
       const addrs = lanAddresses();
-      room.joinUrl = addrs.length ? `http://${addrs[0].address}:${actualPort}` : null;
+      room.joinUrls = addrs.map((a) => `http://${a.address}:${actualPort}`);
+      room.joinUrl = room.joinUrls[0] || null;
       resolve({
         port: actualPort,
         room,
@@ -103,7 +134,8 @@ function createServer({ port = 3000, host = '0.0.0.0' } = {}) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
-  createServer({ port })
+  const onRemoteClient = (ip) => console.log(`  ✓ Gerät ${ip} hat den Server erreicht.`);
+  createServer({ port, onRemoteClient })
     .then(({ port: p }) => {
       const addrs = lanAddresses();
       console.log('');
@@ -116,6 +148,9 @@ if (require.main === module) {
         console.log('  Keine Netzwerkverbindung gefunden – nur lokal erreichbar.');
       }
       console.log(`  Auf diesem Mac:  http://localhost:${p}`);
+      console.log('');
+      console.log('  Sobald ein Mitspieler die Adresse öffnet, erscheint hier "✓ Gerät ... hat den Server erreicht".');
+      console.log('  Erscheint nichts, blockiert die Firewall oder das WLAN die Verbindung (siehe README).');
       console.log('');
       console.log('  Beenden: dieses Fenster schließen oder Ctrl + C drücken');
       console.log('');

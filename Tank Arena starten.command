@@ -87,6 +87,53 @@ node_herunterladen() {
   rm -rf "$tmp"
 }
 
+# Prüft die macOS-Firewall und bietet eine Freigabe für Node.js an.
+# Ohne Freigabe können andere Macs den Server nicht erreichen
+# ("Verbindung kann nicht hergestellt werden").
+firewall_pruefen() {
+  local fw="${TANK_FW:-/usr/libexec/ApplicationFirewall/socketfilterfw}"
+  local nodebin state blockall app_ok
+  [ -x "$fw" ] || return 0
+  state="$("$fw" --getglobalstate 2>/dev/null)"
+  if ! echo "$state" | grep -qi "enabled"; then
+    echo "  macOS-Firewall: aus – Mitspieler können verbinden."
+    return 0
+  fi
+
+  nodebin="$(node -p 'process.execPath')"
+  blockall=0
+  "$fw" --getblockall 2>/dev/null | grep -qiE "enabled|set to block all" && blockall=1
+  app_ok=0
+  "$fw" --getappblocked "$nodebin" 2>/dev/null | grep -qi "permitted" && app_ok=1
+
+  if [ "$blockall" = 0 ] && [ "$app_ok" = 1 ]; then
+    echo "  macOS-Firewall: an, Node.js ist freigegeben."
+    return 0
+  fi
+
+  echo "  macOS-Firewall: blockiert eingehende Verbindungen zu Node.js."
+  if ! frage "Die macOS-Firewall blockiert Verbindungen von anderen Macs. Deshalb sehen Mitspieler nur 'Verbindung kann nicht hergestellt werden'.\n\nSoll Tank Arena Node.js in der Firewall freigeben? macOS fragt dazu nach deinem Mac-Passwort." "Freigeben"; then
+    echo "  Firewall-Freigabe übersprungen – Mitspieler können evtl. nicht verbinden."
+    return 0
+  fi
+
+  if osascript - "$fw" "$nodebin" "$blockall" >/dev/null 2>&1 <<'APPLESCRIPT'
+on run argv
+  set fw to quoted form of (item 1 of argv)
+  set nb to quoted form of (item 2 of argv)
+  set cmd to fw & " --add " & nb & " && " & fw & " --unblockapp " & nb
+  if (item 3 of argv) is "1" then set cmd to fw & " --setblockall off && " & cmd
+  do shell script cmd with administrator privileges
+end run
+APPLESCRIPT
+  then
+    echo "  ✓ Node.js wurde in der Firewall freigegeben."
+  else
+    echo "  Firewall-Freigabe abgebrochen oder fehlgeschlagen."
+    meldung "Die Firewall-Freigabe hat nicht geklappt. Du kannst sie von Hand setzen: Systemeinstellungen > Netzwerk > Firewall > Optionen > Node.js auf 'Eingehende Verbindungen erlauben' stellen (bzw. 'Alle eingehenden Verbindungen blockieren' ausschalten)."
+  fi
+}
+
 # ---------------------------------------------------------------- Ablauf
 
 clear
@@ -120,7 +167,10 @@ if [ ! -f "$ROOT/node_modules/ws/package.json" ]; then
     || fehler "Die Installation ist fehlgeschlagen. Besteht eine Internetverbindung?"
 fi
 
-# 3. Server starten
+# 3. Firewall prüfen (nur macOS)
+firewall_pruefen
+
+# 4. Server starten
 node server/index.js &
 SERVER_PID=$!
 # Fenster schließen / Ctrl + C => Server mit beenden

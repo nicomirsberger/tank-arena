@@ -51,7 +51,7 @@
     switch (msg.t) {
       case 'hello':
         state.phase = msg.phase;
-        showJoinUrl(msg.joinUrl);
+        showJoinUrl(msg.joinUrl, msg.joinUrls);
         showScreen(msg.phase === 'lobby' ? 'name' : 'wait');
         break;
       case 'phase':
@@ -68,7 +68,7 @@
         break;
       case 'lobby':
         state.lobby = msg;
-        showJoinUrl(msg.joinUrl);
+        showJoinUrl(msg.joinUrl, msg.joinUrls);
         renderLobby();
         if (state.result) renderResultButton();
         break;
@@ -136,9 +136,14 @@
 
   // ------------------------------------------------------------------ Adresse für Mitspieler
 
-  function showJoinUrl(url) {
+  function showJoinUrl(url, all) {
     $('#join-box').classList.toggle('hidden', !url);
     $('#name-join').classList.toggle('hidden', !url);
+    const alts = (all || []).filter((u) => u !== url);
+    $('#join-alt').classList.toggle('hidden', !url || alts.length === 0);
+    if (alts.length) {
+      $('#join-alt').innerHTML = 'Klappt die Adresse nicht? Alternativ: ' + alts.map((u) => `<code>${escapeHtml(u)}</code>`).join(' · ');
+    }
     if (!url) return;
     $('#join-url').textContent = url;
     $('#name-join').innerHTML = `Mitspieler öffnen im selben WLAN: <code>${escapeHtml(url)}</code>`;
