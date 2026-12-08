@@ -49,7 +49,7 @@ def load(paths):
     return pd.concat(frames, ignore_index=True)
 
 
-def data_understanding(df, features, out):
+def data_understanding(df, features, out, tag):
     """Descriptive statistics + plots (CRISP-DM: Data Understanding)."""
     summary = {
         "rows": int(len(df)),
@@ -70,7 +70,7 @@ def data_understanding(df, features, out):
     for a in ax:
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig(out / "data_overview.png", dpi=130)
+    fig.savefig(out / f"data_overview_{tag}.png", dpi=130)
     plt.close(fig)
     return summary
 
@@ -140,7 +140,7 @@ def main():
     df = load(args.data)
     features = [c for c in df.columns if c not in META + LABELS + ["source"]]
     print(f"Loaded {len(df):,} rows, {len(features)} features")
-    summary = data_understanding(df, features, res)
+    summary = data_understanding(df, features, res, args.tag)
 
     # ---- Data preparation
     df = df.drop_duplicates(subset=features + LABELS)

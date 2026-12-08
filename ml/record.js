@@ -19,7 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const C = require('../server/constants');
-const { runMatch } = require('../server/sim');
+const { runMatch, mulberry32 } = require('../server/sim');
 const { observe, createMemory, FEATURE_NAMES } = require('../server/bots/observation');
 const { RuleBot } = require('../server/bots/ruleBot');
 
@@ -59,7 +59,7 @@ for (let m = 0; m < MATCHES; m++) {
   if (variant === 3) bots.forEach((b, i) => { b.team = i % 2; });
 
   // In dagger mode a separate expert "shadows" the recorded tank to provide labels
-  const shadow = new RuleBot({ difficulty: 'hard' });
+  const shadow = new RuleBot({ difficulty: 'hard', rng: mulberry32(seed * 7 + 3) });
   shadow.p = { ...shadow.p, reaction: 1, aimNoise: 0 };
   const shadowMem = createMemory();
 

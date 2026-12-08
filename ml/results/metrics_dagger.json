@@ -4,7 +4,7 @@
     "matches": 600,
     "features": 31,
     "label_rate": {
-      "key_left": 0.2223,
+      "key_left": 0.2224,
       "key_right": 0.234,
       "key_up": 0.5322,
       "key_down": 0.0409,
@@ -43,59 +43,59 @@
     },
     "decision_tree": {
       "f1_per_key": {
-        "key_left": 0.9299,
-        "key_right": 0.9315,
-        "key_up": 0.967,
-        "key_down": 0.7476,
-        "key_fire": 0.7096
+        "key_left": 0.93,
+        "key_right": 0.9307,
+        "key_up": 0.9666,
+        "key_down": 0.747,
+        "key_fire": 0.7078
       },
-      "precision_macro": 0.8763,
-      "recall_macro": 0.8401,
-      "f1_macro": 0.8571,
-      "exact_match": 0.9079,
-      "hamming_loss": 0.0297,
-      "train_seconds": 5.9
+      "precision_macro": 0.876,
+      "recall_macro": 0.8392,
+      "f1_macro": 0.8564,
+      "exact_match": 0.9071,
+      "hamming_loss": 0.0299,
+      "train_seconds": 5.2
     },
     "mlp": {
       "f1_per_key": {
-        "key_left": 0.8863,
-        "key_right": 0.8881,
-        "key_up": 0.9507,
-        "key_down": 0.6957,
-        "key_fire": 0.705
+        "key_left": 0.8883,
+        "key_right": 0.8877,
+        "key_up": 0.9502,
+        "key_down": 0.6936,
+        "key_fire": 0.6639
       },
-      "precision_macro": 0.8045,
-      "recall_macro": 0.8577,
-      "f1_macro": 0.8252,
-      "exact_match": 0.8391,
-      "hamming_loss": 0.0457,
-      "train_seconds": 28.6,
+      "precision_macro": 0.7966,
+      "recall_macro": 0.8478,
+      "f1_macro": 0.8168,
+      "exact_match": 0.8347,
+      "hamming_loss": 0.0459,
+      "train_seconds": 26.4,
       "epochs": 60,
       "hidden_layers": [
         64,
         64
       ],
       "thresholds": [
-        0.55,
-        0.4,
-        0.55,
+        0.5,
+        0.45,
+        0.5,
         0.25,
         0.35
       ]
     }
   },
   "feature_importance_tree": {
-    "path_cos": 0.2871,
-    "enemy_los": 0.1109,
-    "path_sin": 0.1005,
-    "enemy_sin": 0.0906,
-    "enemy_dist": 0.0883,
+    "path_cos": 0.2867,
+    "enemy_los": 0.1108,
+    "path_sin": 0.1011,
+    "enemy_sin": 0.09,
+    "enemy_dist": 0.0882,
     "bullet_miss": 0.0827,
     "powerup_dist": 0.0635,
-    "enemy_cos": 0.05,
+    "enemy_cos": 0.0506,
     "powerup_sin": 0.0221,
-    "powerup_cos": 0.0205,
+    "powerup_cos": 0.0204,
     "bullet_urgency": 0.0192,
-    "ray_0": 0.0093
+    "ray_0": 0.0092
   }
 }
