@@ -222,7 +222,7 @@ The "fire" key is the hardest label because it is rare: it is pressed in only 1.
 | Pairing | Win rate (expert model, deployed) | Win rate (DAgger model) |
 |---|---|---|
 | ML bot vs random bot | 98.5 % (197 W / 0 L / 3 D) | 93.5 % |
-| ML bot vs rule bot easy | 100 % | 100 % |
+| ML bot vs rule bot easy | 100 % | 99.5 % |
 | ML bot vs rule bot medium | 99.5 % | 97.5 % |
 | **ML bot vs rule bot hard** | **73.0 %** (146 W / 54 L) | 58.0 % (116 W / 84 L) |
 | Rule bot hard vs random (reference) | 100 % | – |
