@@ -655,7 +655,7 @@ test('Bots: Host fügt hinzu/entfernt, Nicht-Host nicht, Bots nie Host, letzter 
   await teardown(env);
 });
 
-test('Bots: 1 Mensch + 1 Regel-Bot starten, Bot fährt, schießt und trifft; Mensch geht -> Lobby', async () => {
+test('Bots: 1 Mensch + 1 Taktik-Bot starten, Bot fährt, schießt und trifft; Mensch geht -> Lobby', async () => {
   const env = await setup(1, ['Anna']);
   const [a] = env.bots;
   a.send({ t: 'addBot', kind: 'rule', difficulty: 'hard' });
@@ -696,14 +696,14 @@ test('Bots: 1 Mensch + 1 Regel-Bot starten, Bot fährt, schießt und trifft; Men
   await teardown(env);
 });
 
-test('Bots: Simulation – Regel-Bot schlägt Zufalls-Bot (runMatch, Seeds 1–3)', async () => {
+test('Bots: Simulation – Taktik-Bot schlägt Zufalls-Bot (runMatch, Seeds 1–3)', async () => {
   const { runMatch } = require('../server/sim');
   for (const seed of [1, 2, 3]) {
     const { result, timedOut } = runMatch({ bots: [{ kind: 'rule' }, { kind: 'random' }], seed });
     assert.ok(result && result.t === 'end', 'Partie liefert ein Ergebnis');
     assert.ok(!timedOut, 'Partie endet vor dem Sicherheitslimit');
     assert.strictEqual(result.reason, 'kills');
-    assert.deepStrictEqual(result.winner, { type: 'player', id: 1 }, `Seed ${seed}: Regel-Bot verliert`);
+    assert.deepStrictEqual(result.winner, { type: 'player', id: 1 }, `Seed ${seed}: Taktik-Bot verliert`);
   }
 });
 

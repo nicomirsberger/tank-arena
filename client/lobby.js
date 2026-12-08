@@ -25,7 +25,7 @@
     if (!p.bot) return '';
     if (p.bot.kind === 'ml') return '<span class="badge bot ml" title="KI-Bot (trainiertes Modell)">KI</span>';
     const d = DIFF_LABEL[p.bot.difficulty];
-    return `<span class="badge bot" title="Regel-Bot">BOT${d ? ' · ' + d : ''}</span>`;
+    return `<span class="badge bot" title="Taktik-Bot (regelbasiert)">TAKTIK${d ? ' · ' + d : ''}</span>`;
   }
 
   function escapeHtml(s) {
@@ -150,10 +150,13 @@
     $('#join-box').classList.toggle('hidden', !url);
     $('#name-join').classList.toggle('hidden', !url);
     const alts = (all || []).filter((u) => u !== url);
-    $('#join-alt').classList.toggle('hidden', !url || alts.length === 0);
-    if (alts.length) {
-      $('#join-alt').innerHTML = 'Klappt die Adresse nicht? Alternativ: ' + alts.map((u) => `<code>${escapeHtml(u)}</code>`).join(' · ');
-    }
+    // "localhost" funktioniert nur auf diesem Mac – Mitspieler brauchen die WLAN-Adresse
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    const parts = [];
+    if (local && url) parts.push('Wichtig: Nicht die Adresse aus der Browserzeile (localhost) teilen, sondern die Adresse oben.');
+    if (alts.length) parts.push('Klappt die Adresse nicht? Alternativ: ' + alts.map((u) => `<code>${escapeHtml(u)}</code>`).join(' · '));
+    $('#join-alt').classList.toggle('hidden', !url || parts.length === 0);
+    if (parts.length) $('#join-alt').innerHTML = parts.join('<br>');
     if (!url) return;
     $('#join-url').textContent = url;
     $('#name-join').innerHTML = `Mitspieler öffnen im selben WLAN: <code>${escapeHtml(url)}</code>`;
@@ -238,7 +241,7 @@
     mlBtn.disabled = !host || full || !L.mlAvailable;
     mlBtn.title = !L.mlAvailable ? 'Kein trainiertes KI-Modell gefunden – erst trainieren (siehe README).'
       : full ? 'Die Lobby ist voll.' : 'Bot mit trainiertem KI-Modell hinzufügen';
-    $('#btn-add-rule').title = full ? 'Die Lobby ist voll.' : 'Regelbasierten Bot hinzufügen';
+    $('#btn-add-rule').title = full ? 'Die Lobby ist voll.' : 'Taktik-Bot hinzufügen: regelbasierter Gegner mit fester Strategie';
 
     // Farbpalette
     const me = L.players.find((p) => p.id === state.myId);

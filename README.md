@@ -13,7 +13,7 @@ The AI part was developed with the **CRISP-DM** process. The whole pipeline (dat
 evaluation, deployment) is reproducible with one command.
 
 > **Language note:** The documentation is in English. The game user interface itself is in **German**
-> (for example "Bot hinzufügen", "Regel-Bot", "KI-Bot"). German UI terms are quoted and translated below.
+> (for example "Bot hinzufügen", "Taktik-Bot", "KI-Bot"). German UI terms are quoted and translated below.
 
 **Documentation**
 
@@ -112,15 +112,15 @@ The terminal shows the addresses, for example:
 
 Only the **host** sees the panel **"Bot hinzufügen"** (add bot) in the lobby:
 
-![Lobby with the bot panel, a rule bot (BOT · MITTEL) and an AI bot (KI)](docs/images/lobby-bots.png)
+![Lobby with the bot panel, a rule bot (TAKTIK · MITTEL) and an AI bot (KI)](docs/images/lobby-bots.png)
 
 | UI element (German) | Meaning |
 |---|---|
 | **Leicht / Mittel / Schwer** | Difficulty easy / medium / hard (for the rule-based bot) |
-| **Regel-Bot** | Adds a rule-based bot with the selected difficulty |
+| **Taktik-Bot** | Adds a rule-based bot ("tactics bot") with the selected difficulty |
 | **KI-Bot** | Adds the AI bot (trained neural network). Only enabled if a trained model `ml/models/model.json` exists |
 
-- Bots appear in the player list with a badge: **BOT · Leicht/Mittel/Schwer** for rule-based bots and **KI**
+- Bots appear in the player list with a badge: **TAKTIK · Leicht/Mittel/Schwer** for rule-based bots and **KI**
   ("KI" = *künstliche Intelligenz*, artificial intelligence) for the AI bot.
   They get names like "Bot Alpha", "Bot Bravo", …
 - The host can remove a bot with the **×** button next to it.
