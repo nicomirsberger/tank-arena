@@ -44,9 +44,13 @@ class Game {
    * @param {(msg:object, isState?:boolean)=>void} opts.broadcast
    * @param {(result:object)=>void} opts.onEnd
    * @param {Function} [opts.rng]
+   * @param {Map<number,{decide:Function}>} [opts.controllers] Bots: Spieler-ID -> Steuerung (siehe server/bots)
+   * @param {Function} [opts.onTick] Wird nach den Bot-Entscheidungen jedes Ticks aufgerufen (Datenaufzeichnung)
    */
-  constructor({ players, settings, broadcast, onEnd, rng = Math.random }) {
+  constructor({ players, settings, broadcast, onEnd, rng = Math.random, controllers = new Map(), onTick = null }) {
     this.settings = settings;
+    this.controllers = controllers;
+    this.onTick = onTick;
     this.broadcast = broadcast;
     this.onEnd = onEnd;
     this.rng = rng;
@@ -146,6 +150,13 @@ class Game {
   step(dt) {
     this.time += dt;
     const t = this.time;
+
+    // Bots entscheiden wie ein Spieler: sie setzen nur Tasten-Bits
+    for (const [id, ctrl] of this.controllers) {
+      const tank = this.tanks.get(id);
+      if (tank && tank.connected && tank.alive) tank.input = ctrl.decide(this, tank) & 31;
+    }
+    if (this.onTick) this.onTick(this);
 
     for (const tank of this.tanks.values()) {
       if (!tank.connected) continue;

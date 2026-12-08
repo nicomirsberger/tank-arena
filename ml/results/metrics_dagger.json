@@ -1,0 +1,101 @@
+{
+  "data": {
+    "rows": 663796,
+    "matches": 600,
+    "features": 31,
+    "label_rate": {
+      "key_left": 0.2223,
+      "key_right": 0.234,
+      "key_up": 0.5322,
+      "key_down": 0.0409,
+      "key_fire": 0.0128
+    },
+    "expert_state_share": {
+      "HUNT": 0.4926,
+      "ATTACK": 0.2501,
+      "IDLE": 0.1395,
+      "COLLECT": 0.0617,
+      "EVADE": 0.0549,
+      "UNSTUCK": 0.0012
+    },
+    "missing_values": 0,
+    "duplicate_rows": 151600
+  },
+  "split": {
+    "train": 250000,
+    "val": 74696,
+    "test": 79587
+  },
+  "models": {
+    "baseline_majority": {
+      "f1_per_key": {
+        "key_left": 0.0,
+        "key_right": 0.0,
+        "key_up": 0.8148,
+        "key_down": 0.0,
+        "key_fire": 0.0
+      },
+      "precision_macro": 0.1375,
+      "recall_macro": 0.2,
+      "f1_macro": 0.163,
+      "exact_match": 0.4208,
+      "hamming_loss": 0.1772
+    },
+    "decision_tree": {
+      "f1_per_key": {
+        "key_left": 0.9299,
+        "key_right": 0.9315,
+        "key_up": 0.967,
+        "key_down": 0.7476,
+        "key_fire": 0.7096
+      },
+      "precision_macro": 0.8763,
+      "recall_macro": 0.8401,
+      "f1_macro": 0.8571,
+      "exact_match": 0.9079,
+      "hamming_loss": 0.0297,
+      "train_seconds": 5.9
+    },
+    "mlp": {
+      "f1_per_key": {
+        "key_left": 0.8863,
+        "key_right": 0.8881,
+        "key_up": 0.9507,
+        "key_down": 0.6957,
+        "key_fire": 0.705
+      },
+      "precision_macro": 0.8045,
+      "recall_macro": 0.8577,
+      "f1_macro": 0.8252,
+      "exact_match": 0.8391,
+      "hamming_loss": 0.0457,
+      "train_seconds": 28.6,
+      "epochs": 60,
+      "hidden_layers": [
+        64,
+        64
+      ],
+      "thresholds": [
+        0.55,
+        0.4,
+        0.55,
+        0.25,
+        0.35
+      ]
+    }
+  },
+  "feature_importance_tree": {
+    "path_cos": 0.2871,
+    "enemy_los": 0.1109,
+    "path_sin": 0.1005,
+    "enemy_sin": 0.0906,
+    "enemy_dist": 0.0883,
+    "bullet_miss": 0.0827,
+    "powerup_dist": 0.0635,
+    "enemy_cos": 0.05,
+    "powerup_sin": 0.0221,
+    "powerup_cos": 0.0205,
+    "bullet_urgency": 0.0192,
+    "ray_0": 0.0093
+  }
+}

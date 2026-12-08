@@ -1,12 +1,16 @@
 {
   "name": "tank-arena",
   "version": "1.0.0",
-  "description": "Tank Arena – Multiplayer-Panzerspiel für den Browser im lokalen WLAN",
+  "description": "Tank Arena – browser multiplayer tank game with rule-based and machine-learning bots",
   "main": "server/index.js",
   "private": true,
   "scripts": {
     "start": "node server/index.js",
-    "test": "node test/test.js"
+    "test": "node test/bots.test.js && node test/test.js",
+    "ml:record": "node ml/record.js",
+    "ml:train": "python3 ml/train.py",
+    "ml:evaluate": "node ml/evaluate.js",
+    "ml:pipeline": "bash ml/run_pipeline.sh"
   },
   "engines": {
     "node": ">=18"

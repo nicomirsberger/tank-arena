@@ -1,3 +1,8 @@
 node_modules/
 .node/
 .DS_Store
+
+# ML: generated datasets are large and fully reproducible (node ml/record.js)
+ml/data/*.csv
+!ml/data/sample_expert.csv
+__pycache__/

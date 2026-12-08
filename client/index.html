@@ -74,6 +74,18 @@
         <div class="card glass">
           <h2>Spieler</h2>
           <ul id="player-list" class="player-list"></ul>
+          <div id="bot-panel" class="bot-panel hidden">
+            <span class="field-label">Bot hinzufügen</span>
+            <div class="bot-row">
+              <div class="segmented" id="seg-difficulty">
+                <button type="button" data-v="easy">Leicht</button>
+                <button type="button" data-v="medium" class="active">Mittel</button>
+                <button type="button" data-v="hard">Schwer</button>
+              </div>
+              <button type="button" id="btn-add-rule" class="btn ghost small">Regel-Bot</button>
+              <button type="button" id="btn-add-ml" class="btn ghost small">KI-Bot</button>
+            </div>
+          </div>
           <h3>Deine Farbe</h3>
           <div id="palette" class="palette"></div>
         </div>

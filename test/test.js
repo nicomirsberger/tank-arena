@@ -5,7 +5,8 @@
  * Geprüft werden: Karte, Lobby (Namen, Farben, Host, Einstellungen, Teams),
  * Start, Schüsse, Abprallen, Treffer, Respawn, Spawnschutz, Power-ups,
  * Friendly Fire, Verbindungsabbruch, Spielende (Abschüsse & Zeit),
- * Nachzügler während der Partie und die Last mit 8 Spielern.
+ * Nachzügler während der Partie, Server-Bots (Lobby & Simulation)
+ * und die Last mit 8 Spielern.
  */
 'use strict';
 const assert = require('assert');
@@ -583,6 +584,127 @@ test('Verbindungsabbruch: Panzer verschwindet, Punkte bleiben, Ende bei < 2 Spie
   a.send({ t: 'toLobby' });
   await a.wait((m) => m.t === 'phase' && m.phase === 'lobby');
   await teardown(env);
+});
+
+test('Bots: Host fügt hinzu/entfernt, Nicht-Host nicht, Bots nie Host, letzter Mensch geht -> Bots weg', async () => {
+  const env = await setup(2, ['Anna', 'Ben']);
+  const [a, b] = env.bots;
+  const room = env.srv.room;
+  assert.strictEqual(typeof a.lobby.mlAvailable, 'boolean');
+  assert.deepStrictEqual(a.lobby.difficulties, ['easy', 'medium', 'hard']);
+  assert.strictEqual(a.lobby.players[0].bot, null, 'Menschen haben bot: null');
+
+  a.send({ t: 'addBot', kind: 'rule', difficulty: 'hard' });
+  const l1 = await b.wait((m) => m.t === 'lobby' && m.players.length === 3, 2000, 'Bot in Lobby');
+  const bot1 = l1.players[2];
+  assert.deepStrictEqual(bot1.bot, { kind: 'rule', difficulty: 'hard' });
+  assert.strictEqual(bot1.name, 'Bot Alpha');
+  assert.strictEqual(new Set(l1.players.map((p) => p.colorIndex)).size, 3, 'Bot bekommt freie Farbe');
+  a.send({ t: 'addBot', kind: 'rule', difficulty: 'quatsch' });
+  const l2 = await a.wait((m) => m.t === 'lobby' && m.players.length === 4, 2000, 'zweiter Bot');
+  assert.strictEqual(l2.players[3].name, 'Bot Bravo');
+  assert.strictEqual(l2.players[3].bot.difficulty, 'medium', 'ungültige Stufe -> Mittel');
+
+  // Bot-Namen sind vergeben
+  const dup = new Bot(env.srv.port, 'x');
+  await dup.open();
+  env.bots.push(dup);
+  assert.strictEqual((await dup.join('bot alpha')).t, 'joinError', 'Bot-Name darf nicht doppelt vergeben werden');
+
+  // Nicht-Host darf keine Bots hinzufügen/entfernen
+  b.send({ t: 'addBot', kind: 'rule', difficulty: 'easy' });
+  b.send({ t: 'removeBot', id: bot1.id });
+  await sleep(150);
+  assert.strictEqual(room.players.size, 4, 'Nicht-Host hat Bots verändert');
+
+  // KI-Bot nur mit Modell
+  if (!a.lobby.mlAvailable) {
+    a.send({ t: 'addBot', kind: 'ml' });
+    const err = await a.wait((m) => m.t === 'error', 2000, 'Fehler KI-Bot');
+    assert.ok(/KI-Modell nicht gefunden/.test(err.msg));
+  }
+
+  // Entfernen; Menschen lassen sich nicht per removeBot entfernen
+  a.send({ t: 'removeBot', id: b.id });
+  a.send({ t: 'removeBot', id: bot1.id });
+  const l3 = await a.wait((m) => m.t === 'lobby' && m.players.length === 3, 2000, 'Bot entfernt');
+  assert.ok(!l3.players.find((p) => p.id === bot1.id));
+  assert.ok(l3.players.find((p) => p.id === b.id), 'Mensch darf nicht per removeBot entfernt werden');
+
+  // Volle Lobby: höchstens 8 Spieler inkl. Bots
+  for (let i = 0; i < 7; i++) a.send({ t: 'addBot', kind: 'rule', difficulty: 'easy' });
+  await a.wait((m) => m.t === 'error' && /voll/.test(m.msg), 2000, 'Lobby voll');
+  assert.strictEqual(room.players.size, C.MAX_PLAYERS);
+  assert.strictEqual(new Set(a.lobby.players.map((p) => p.name)).size, C.MAX_PLAYERS, 'Bot-Namen eindeutig');
+
+  // Teams: Bots werden mit ausgeglichen
+  a.send({ t: 'settings', ...a.lobby.settings, mode: 'teams' });
+  const lt = await a.wait((m) => m.t === 'lobby' && m.settings.mode === 'teams', 2000, 'Teams');
+  assert.strictEqual(lt.players.filter((p) => p.team === 0).length, 4);
+
+  // Host geht -> nächster Mensch wird Host, kein Bot
+  const mark = b.msgs.length;
+  await a.close();
+  const l4 = await b.find((m) => m.t === 'lobby' && m.players.length === 7, mark, 2000, 'nach Abgang');
+  assert.strictEqual(l4.hostId, b.id, 'Bot darf nie Host werden');
+  // Letzter Mensch geht -> alle Bots weg
+  await b.close();
+  await sleep(100);
+  assert.strictEqual(room.players.size, 0, 'Bots müssen entfernt werden, wenn kein Mensch mehr da ist');
+  assert.strictEqual(room.phase, 'lobby');
+  await teardown(env);
+});
+
+test('Bots: 1 Mensch + 1 Regel-Bot starten, Bot fährt, schießt und trifft; Mensch geht -> Lobby', async () => {
+  const env = await setup(1, ['Anna']);
+  const [a] = env.bots;
+  a.send({ t: 'addBot', kind: 'rule', difficulty: 'hard' });
+  await a.wait((m) => m.t === 'lobby' && m.players.length === 2, 2000, 'Bot');
+  const botId = a.lobby.players[1].id;
+  const [start] = await startGame(env, { mode: 'ffa', winType: 'kills', kills: 5 });
+  assert.ok(start.players.find((p) => p.id === botId), 'Bot-Panzer im Spiel');
+  const room = env.srv.room;
+  const game = room.game;
+  game.settings.kills = 1; // kleines Abschussziel, damit der Test schnell endet
+  assert.ok(game.controllers.has(botId), 'Bot hat eine Steuerung');
+
+  // Bot bewegt sich von selbst (Zustandsnachrichten)
+  const first = a.state.p.find((p) => p[0] === botId);
+  await a.wait((m) => {
+    if (m.t !== 's') return false;
+    const q = m.p.find((p) => p[0] === botId);
+    return q && (Math.hypot(q[1] - first[1], q[2] - first[2]) > 20 || Math.abs(q[3] - first[3]) > 0.3);
+  }, 4000, 'Bot bewegt sich');
+
+  // Nach dem Spawnschutz: Mensch vor den Bot stellen -> Bot schießt und gewinnt
+  // (der Bot kann den Menschen auch schon vorher von selbst erwischt haben)
+  await sleep(1500);
+  if (!game.ended) {
+    lineUp(game, botId, a.id);
+    game.tanks.get(a.id).protectedUntil = 0;
+  }
+  const end = await a.find((m) => m.t === 'end', 0, 6000, 'end');
+  assert.ok(a.msgs.some((m) => m.t === 's' && m.ev.some((e) => e[0] === 'shot' && e[1] === botId)), 'Bot hat geschossen');
+  assert.deepStrictEqual(end.winner, { type: 'player', id: botId });
+  assert.strictEqual(room.phase, 'results');
+
+  // Bot ist nach der Partie wieder in der Lobby, letzter Mensch geht -> Bots weg
+  await a.close();
+  await sleep(100);
+  assert.strictEqual(room.players.size, 0);
+  assert.strictEqual(room.phase, 'lobby');
+  await teardown(env);
+});
+
+test('Bots: Simulation – Regel-Bot schlägt Zufalls-Bot (runMatch, Seeds 1–3)', async () => {
+  const { runMatch } = require('../server/sim');
+  for (const seed of [1, 2, 3]) {
+    const { result, timedOut } = runMatch({ bots: [{ kind: 'rule' }, { kind: 'random' }], seed });
+    assert.ok(result && result.t === 'end', 'Partie liefert ein Ergebnis');
+    assert.ok(!timedOut, 'Partie endet vor dem Sicherheitslimit');
+    assert.strictEqual(result.reason, 'kills');
+    assert.deepStrictEqual(result.winner, { type: 'player', id: 1 }, `Seed ${seed}: Regel-Bot verliert`);
+  }
 });
 
 test('Last: 8 Bots fahren und schießen 8 s lang (Tickrate, Updaterate, Paketgröße)', async () => {

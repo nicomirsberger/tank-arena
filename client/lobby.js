@@ -16,7 +16,17 @@
     lobby: null,
     result: null,
     resultTimer: null,
+    botDifficulty: 'medium',
   };
+
+  const DIFF_LABEL = { easy: 'Leicht', medium: 'Mittel', hard: 'Schwer' };
+
+  function botBadge(p) {
+    if (!p.bot) return '';
+    if (p.bot.kind === 'ml') return '<span class="badge bot ml" title="KI-Bot (trainiertes Modell)">KI</span>';
+    const d = DIFF_LABEL[p.bot.difficulty];
+    return `<span class="badge bot" title="Regel-Bot">BOT${d ? ' · ' + d : ''}</span>`;
+  }
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -209,12 +219,26 @@
       if (s.mode === 'teams' && p.team !== null) {
         badges.push(`<span class="badge team" style="--tc:${teams[p.team].hex}">${escapeHtml(teams[p.team].name)}</span>`);
       }
+      if (p.bot) badges.push(botBadge(p));
       if (p.id === L.hostId) badges.push('<span class="badge host">Host</span>');
       if (p.id === state.myId) badges.push('<span class="badge you">Du</span>');
-      html += `<li class="${p.id === state.myId ? 'me' : ''}"><span class="dot" style="--c:${c}"></span><span class="name">${escapeHtml(p.name)}</span>${badges.join('')}</li>`;
+      if (p.bot && host) badges.push(`<button type="button" class="bot-remove" data-remove="${p.id}" title="${escapeHtml(p.name)} entfernen" aria-label="${escapeHtml(p.name)} entfernen">×</button>`);
+      const cls = [p.id === state.myId ? 'me' : '', p.bot ? 'bot' : ''].join(' ').trim();
+      html += `<li class="${cls}"><span class="dot" style="--c:${c}"></span><span class="name">${escapeHtml(p.name)}</span>${badges.join('')}</li>`;
     }
     if (L.players.length < 2) html += '<li class="empty-slot">Warte auf weitere Spieler …</li>';
     $('#player-list').innerHTML = html;
+
+    // Bots hinzufügen (nur Host)
+    const full = L.players.length >= L.maxPlayers;
+    $('#bot-panel').classList.toggle('hidden', !host);
+    setSegment('#seg-difficulty', state.botDifficulty, host);
+    $('#btn-add-rule').disabled = !host || full;
+    const mlBtn = $('#btn-add-ml');
+    mlBtn.disabled = !host || full || !L.mlAvailable;
+    mlBtn.title = !L.mlAvailable ? 'Kein trainiertes KI-Modell gefunden – erst trainieren (siehe README).'
+      : full ? 'Die Lobby ist voll.' : 'Bot mit trainiertem KI-Modell hinzufügen';
+    $('#btn-add-rule').title = full ? 'Die Lobby ist voll.' : 'Regelbasierten Bot hinzufügen';
 
     // Farbpalette
     const me = L.players.find((p) => p.id === state.myId);
@@ -250,7 +274,7 @@
         const members = L.players.filter((p) => p.team === t);
         col.querySelector('h4').innerHTML = `<span>Team ${escapeHtml(teams[t].name)}</span><span>${members.length}</span>`;
         col.querySelector('ul').innerHTML = members.map((p) =>
-          `<li><span class="dot" style="--c:${colors[p.colorIndex].hex}"></span>${escapeHtml(p.name)}${p.id === state.myId ? ' <span class="badge you">Du</span>' : ''}</li>`).join('');
+          `<li><span class="dot" style="--c:${colors[p.colorIndex].hex}"></span>${escapeHtml(p.name)}${p.bot ? ' ' + botBadge(p) : ''}${p.id === state.myId ? ' <span class="badge you">Du</span>' : ''}</li>`).join('');
       }
       $('#btn-shuffle').disabled = !host;
       $('#btn-shuffle').classList.toggle('hidden', !host);
@@ -262,12 +286,17 @@
     const btn = $('#btn-start');
     btn.disabled = !host || !enough;
     btn.classList.toggle('hidden', !host);
+    const botCount = L.players.filter((p) => p.bot).length;
+    const botNote = botCount ? ` (inkl. ${botCount} Bot${botCount > 1 ? 's' : ''})` : '';
     let hint = '';
-    if (!enough) hint = s.mode === 'teams' ? `Für 2 Teams werden mindestens 4 Spieler benötigt (${L.players.length}/4).` : 'Mindestens 2 Spieler werden benötigt.';
+    if (!enough) {
+      hint = s.mode === 'teams' ? `Für 2 Teams werden mindestens 4 Spieler benötigt (${L.players.length}/4${botNote}).` : 'Mindestens 2 Spieler werden benötigt.';
+      if (host) hint += ' Du kannst auch Bots hinzufügen.';
+    }
     else if (!host) {
       const h = L.players.find((p) => p.id === L.hostId);
       hint = `Warte, bis ${h ? h.name : 'der Host'} das Spiel startet …`;
-    } else hint = 'Alle bereit? Dann los!';
+    } else hint = `Alle bereit? Dann los!${botCount ? ` ${L.players.length} Spieler${botNote}.` : ''}`;
     $('#start-hint').textContent = hint;
   }
 
@@ -301,6 +330,18 @@
     if (!b || b.disabled) return;
     const v = Number(b.dataset.v);
     sendSettings(state.lobby.settings.winType === 'kills' ? { kills: v } : { minutes: v });
+  });
+  $('#seg-difficulty').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    state.botDifficulty = b.dataset.v;
+    setSegment('#seg-difficulty', state.botDifficulty, isHost());
+  });
+  $('#btn-add-rule').addEventListener('click', () => send({ t: 'addBot', kind: 'rule', difficulty: state.botDifficulty }));
+  $('#btn-add-ml').addEventListener('click', () => send({ t: 'addBot', kind: 'ml' }));
+  $('#player-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-remove]');
+    if (b && isHost()) send({ t: 'removeBot', id: Number(b.dataset.remove) });
   });
   $('#btn-shuffle').addEventListener('click', () => send({ t: 'shuffle' }));
   $('#btn-start').addEventListener('click', () => send({ t: 'start' }));
