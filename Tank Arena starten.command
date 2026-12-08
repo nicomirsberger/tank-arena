@@ -10,6 +10,11 @@
 #   2. Installiert beim ersten Start die Abhängigkeit (ws).
 #   3. Startet den Server und öffnet das Spiel im Browser.
 #
+#  Online-Modus (TANK_ONLINE=1, siehe "Tank Arena online starten.command"):
+#   Startet zusätzlich einen Cloudflare-Tunnel. Mitspieler können dann über
+#   einen öffentlichen https-Link beitreten, auch wenn das WLAN Verbindungen
+#   zwischen Geräten blockiert (z. B. Schul-WLAN). Jeder mit dem Link kann beitreten.
+#
 #  Beenden: dieses Fenster schließen (oder Ctrl + C drücken).
 # ============================================================================
 
@@ -134,6 +139,54 @@ APPLESCRIPT
   fi
 }
 
+# Lädt cloudflared (Cloudflare-Tunnel) nach .cloudflared/ (nur im Spielordner)
+cloudflared_holen() {
+  command -v cloudflared >/dev/null 2>&1 && return 0
+  local arch tmp
+  case "$(uname -m)" in
+    arm64) arch="arm64" ;;
+    x86_64) arch="amd64" ;;
+    *) fehler "Unbekannter Prozessor-Typ: $(uname -m)" ;;
+  esac
+  tmp="$(mktemp -d)"
+  echo "  Lade cloudflared herunter (einmalig, ca. 20 MB) ..."
+  curl -fL --progress-bar -o "$tmp/cf.tgz" \
+    "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-$arch.tgz" \
+    || fehler "cloudflared konnte nicht heruntergeladen werden. Besteht eine Internetverbindung?"
+  mkdir -p "$ROOT/.cloudflared/bin"
+  tar -xzf "$tmp/cf.tgz" -C "$ROOT/.cloudflared/bin" || fehler "cloudflared konnte nicht entpackt werden."
+  chmod +x "$ROOT/.cloudflared/bin/cloudflared"
+  rm -rf "$tmp"
+}
+
+# Startet den Tunnel und setzt PUBLIC_URL (https://....trycloudflare.com)
+tunnel_starten() {
+  cloudflared_holen
+  local log="$ROOT/.cloudflared/tunnel.log"
+  mkdir -p "$ROOT/.cloudflared"
+  : > "$log"
+  echo "  Starte Online-Tunnel ..."
+  cloudflared tunnel --no-autoupdate --url "http://localhost:$PORT" > "$log" 2>&1 &
+  TUNNEL_PID=$!
+  trap 'kill $TUNNEL_PID 2>/dev/null' EXIT
+  for _ in $(seq 1 60); do
+    PUBLIC_URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" | head -1)"
+    [ -n "$PUBLIC_URL" ] && break
+    kill -0 "$TUNNEL_PID" 2>/dev/null || break
+    sleep 0.5
+  done
+  if [ -z "$PUBLIC_URL" ]; then
+    kill "$TUNNEL_PID" 2>/dev/null
+    TUNNEL_PID=""
+    echo "  Online-Tunnel konnte nicht gestartet werden – es geht nur im WLAN weiter."
+    meldung "Der Online-Link konnte nicht erstellt werden (Internet oder Cloudflare nicht erreichbar). Das Spiel startet trotzdem, Mitspieler können nur im selben WLAN beitreten."
+    return 0
+  fi
+  export PUBLIC_URL
+  printf '%s' "$PUBLIC_URL" | pbcopy 2>/dev/null
+  echo "  ✓ Online-Link: $PUBLIC_URL (in die Zwischenablage kopiert)"
+}
+
 # ---------------------------------------------------------------- Ablauf
 
 clear
@@ -143,6 +196,9 @@ echo ""
 
 # Läuft der Server schon (z. B. in einem anderen Fenster)? Dann nur Browser öffnen.
 if server_laeuft; then
+  if [ "${TANK_ONLINE:-0}" = 1 ]; then
+    fehler "Tank Arena läuft schon in einem anderen Fenster. Bitte dieses Fenster zuerst schließen und dann den Online-Start erneut öffnen."
+  fi
   echo "  Der Server läuft bereits – öffne das Spiel im Browser."
   open "$URL"
   sleep 1
@@ -170,11 +226,17 @@ fi
 # 3. Firewall prüfen (nur macOS)
 firewall_pruefen
 
-# 4. Server starten
+# 4. Optional: Online-Tunnel
+TUNNEL_PID=""
+if [ "${TANK_ONLINE:-0}" = 1 ]; then
+  tunnel_starten
+fi
+
+# 5. Server starten
 node server/index.js &
 SERVER_PID=$!
-# Fenster schließen / Ctrl + C => Server mit beenden
-trap 'kill $SERVER_PID 2>/dev/null' EXIT HUP INT TERM
+# Fenster schließen / Ctrl + C => Server (und Tunnel) mit beenden
+trap 'kill $SERVER_PID $TUNNEL_PID 2>/dev/null' EXIT HUP INT TERM
 
 # Warten, bis der Server antwortet, dann Browser öffnen
 for _ in $(seq 1 75); do
@@ -183,7 +245,7 @@ for _ in $(seq 1 75); do
     break
   fi
   if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    trap - EXIT
+    kill $TUNNEL_PID 2>/dev/null; trap - EXIT
     fehler "Der Server konnte nicht starten (Details stehen in diesem Fenster). Läuft das Spiel vielleicht schon oder ist Port $PORT belegt?"
   fi
   sleep 0.2

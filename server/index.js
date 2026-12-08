@@ -86,7 +86,7 @@ function addressScore(name, address) {
  * Erzeugt und startet den Server.
  * @returns {Promise<{port:number, room:Room, close:Function}>}
  */
-function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null } = {}) {
+function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, publicUrl = null } = {}) {
   const room = new Room();
   // Diagnose: meldet, sobald ein anderes Gerät den Server erreicht
   const seen = new Set();
@@ -117,6 +117,8 @@ function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null } =
       // Adresse für Mitspieler (wird in der Lobby angezeigt)
       const addrs = lanAddresses();
       room.joinUrls = addrs.map((a) => `http://${a.address}:${actualPort}`);
+      // Online-Start (Tunnel): öffentliche Adresse zuerst anzeigen
+      if (publicUrl) room.joinUrls.unshift(publicUrl);
       room.joinUrl = room.joinUrls[0] || null;
       resolve({
         port: actualPort,
@@ -135,12 +137,17 @@ function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null } =
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const onRemoteClient = (ip) => console.log(`  ✓ Gerät ${ip} hat den Server erreicht.`);
-  createServer({ port, onRemoteClient })
+  const publicUrl = /^https:\/\/[\w.-]+$/.test(process.env.PUBLIC_URL || '') ? process.env.PUBLIC_URL : null;
+  createServer({ port, onRemoteClient, publicUrl })
     .then(({ port: p }) => {
       const addrs = lanAddresses();
       console.log('');
       console.log('  ████  TANK ARENA  ████');
       console.log('');
+      if (publicUrl) {
+        console.log(`  ONLINE – Mitspieler öffnen (auch außerhalb des WLANs): ${publicUrl}`);
+        console.log('');
+      }
       if (addrs.length) {
         console.log(`  Spieler öffnen: http://${addrs[0].address}:${p}`);
         for (const a of addrs.slice(1)) console.log(`  (alternativ:    http://${a.address}:${p}  – ${a.name})`);

@@ -108,6 +108,19 @@ The terminal shows the addresses, for example:
 
 ---
 
+### Online start (when the Wi-Fi blocks connections between devices)
+
+Some networks (for example school or university Wi-Fi) do not allow devices to connect to each other.
+Then double-click **`Tank Arena online starten.command`** instead. It does the same as the normal start and
+additionally opens a free [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/):
+
+- On the first run it downloads `cloudflared` into the hidden game folder `.cloudflared` (nothing is installed on the system).
+- It prints a public link like `https://random-words.trycloudflare.com`, copies it to the clipboard and shows it in
+  the lobby under "Mitspieler öffnen". Players can join from any network.
+- **Anyone who has the link can join**, so only share it with your players. The link changes on every start and
+  stops working when the window is closed.
+- The connection goes through the internet, so the game may feel a little less smooth than in the local Wi-Fi.
+
 ## Playing against bots
 
 Only the **host** sees the panel **"Bot hinzufügen"** (add bot) in the lobby:
