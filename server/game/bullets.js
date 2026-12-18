@@ -103,13 +103,16 @@ function hitTank(game, tank, bullet) {
   const t = game.time;
   if (t < tank.protectedUntil) {
     game.events.push(['deflect', tank.id, r1(bullet.x), r1(bullet.y)]);
+    game.emit('hit', tank, bullet, 'deflect');
     return;
   }
   if (t < tank.shieldUntil) {
     tank.shieldUntil = 0;
     game.events.push(['shield', tank.id, r1(tank.x), r1(tank.y)]);
+    game.emit('hit', tank, bullet, 'shield');
     return;
   }
+  game.emit('hit', tank, bullet, 'kill');
   kill(game, tank, game.tanks.get(bullet.owner));
 }
 

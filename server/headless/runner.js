@@ -69,7 +69,11 @@ async function playMatch(cmd, recordFile) {
 
   const stats = new Map(players.map((p) => [p.id, { shots: 0, hits: 0 }]));
   game.on('shot', (tank) => { const s = stats.get(tank.id); if (s) s.shots++; });
-  game.on('kill', (victim, killer) => { const s = killer && stats.get(killer.id); if (s) s.hits++; });
+  // Treffer = Kugel/Mine eines Bots trifft einen anderen Panzer (auch Abwehr durch Schutz/Schild); Selbsttreffer zählen nicht
+  game.on('hit', (victim, bullet) => {
+    const s = bullet.owner !== victim.id && stats.get(bullet.owner);
+    if (s) s.hits++;
+  });
 
   let rec = null;
   if (recordFile) rec = new Recorder({ file: recordFile, game, players, settings }).start();

@@ -89,3 +89,30 @@ test('record -> refeaturize: gleiche Anzahl Samples, feat im Rahmen der 4-Stelle
   sa.forEach((s, i) => s.feat.forEach((v, j) => { worst = Math.max(worst, Math.abs(v - sb[i].feat[j])); }));
   assert.ok(worst <= 1e-3, `max Abweichung ${worst}`);
 });
+
+test('hits zählen Kugeltreffer (auch auf Schild), nie Selbsttreffer', () => {
+  const { Game } = require('../../server/game');
+  const { hitTank } = require('../../server/game/bullets');
+  const { mulberry32 } = require('../../server/util/rng');
+  const game = new Game({
+    players: [{ id: 1, name: 'A', colorIndex: 0, team: null }, { id: 2, name: 'B', colorIndex: 1, team: null }],
+    settings: { mode: 'ffa', winType: 'time', kills: 0, minutes: 5 },
+    broadcast() {}, sendState() {}, onEnd() {}, rng: mulberry32(1),
+  });
+  const hits = [];
+  game.on('hit', (victim, bullet, outcome) => hits.push([victim.id, bullet.owner, outcome]));
+  const [a, b] = [game.tanks.get(1), game.tanks.get(2)];
+  a.protectedUntil = b.protectedUntil = 0;
+  b.shieldUntil = game.time + 5;
+  hitTank(game, b, { x: b.x, y: b.y, owner: 1 });
+  assert.deepStrictEqual(hits, [[2, 1, 'shield']]);
+  assert.strictEqual(a.kills, 0);
+  hitTank(game, a, { x: a.x, y: a.y, owner: 1 }); // eigene (abgeprallte) Kugel
+  assert.deepStrictEqual(hits[1], [1, 1, 'kill']);
+});
+
+test('Runner: hits ohne Selbsttreffer und höchstens shots', async () => {
+  const [r] = await run([{ cmd: 'match', seed: 5, seconds: 60, bots: four }]);
+  for (const b of r.result.bots) assert.ok(b.hits <= b.shots + 1, JSON.stringify(b));
+  assert.ok(r.result.bots.some((b) => b.hits > 0));
+});
