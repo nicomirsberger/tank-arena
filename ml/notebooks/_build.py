@@ -99,11 +99,11 @@ def head(title, intro):
     return new_markdown_cell(f'{title}\n\n{intro}')
 
 
-def standard_start(title, intro, with_data=True):
+def standard_start(title, intro, with_data=True, extra_params=''):
     cells = [head(title, intro),
              new_markdown_cell('## Vorbereitung\n\nDie erste Zelle richtet den Python-Pfad ein, die zweite enthält '
                                'die Parameter (`QUICK = True` bedeutet: nur ein winziger Probelauf).'),
-             new_code_cell(SETUP), new_code_cell(PARAMS)]
+             new_code_cell(SETUP), new_code_cell(PARAMS + extra_params)]
     if with_data:
         cells += [new_markdown_cell('Jetzt werden die Aufnahmen geladen. Gibt es keine eigenen Daten, '
                                     'benutzt das Notebook Bot-Daten und sagt das deutlich.'),
@@ -352,7 +352,10 @@ Weiter mit dem Training in Notebook 04.'''),
 def nb04():
     c = standard_start('# Phase 4: Modellierung (Modeling)',
                        'Zuerst trainieren wir den **Mirror** (überwachtes Lernen aus den Aufnahmen), danach entsteht der **Elite** '
-                       'durch Selbstspiel-Evolution. Beide Modelle werden in `MODELS_DIR` gespeichert.')
+                       'durch Selbstspiel-Evolution. Beide Modelle werden in `MODELS_DIR` gespeichert.',
+                       extra_params=(
+                           "# True: eine vorhandene models/elite.json (z. B. aus einem langen Lauf mit train_elite.py) darf ersetzt werden\n"
+                           "OVERWRITE_ELITE = False\n"))
     c += [
         new_markdown_cell('## Datensatz\n\nDerselbe Aufbau wie in Notebook 03.'),
         new_code_cell('''\
@@ -401,6 +404,8 @@ MODELS_DIR.mkdir(parents=True, exist_ok=True)
 meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': OWNER_NAME,
         'samples': int(len(ds.y_train)), 'valAccuracy': val['accuracy'], 'testAccuracy': test['accuracy'],
         'testTop3': test['top3'], 'baseline': base, 'withBots': WITH_BOTS, 'demo': DEMO}
+if (MODELS_DIR / 'mirror.json').is_file():
+    print('Hinweis: Eine vorhandene mirror.json wird durch das neu trainierte Modell ersetzt.')
 mirror = export_mlp(clf, ds.features, ds.mean, ds.std, MODELS_DIR / 'mirror.json', meta,
                     features_version=recs[0].header.get('featuresVersion', 1))
 n_weights = sum(np.asarray(L['W']).size + len(L['b']) for L in mirror['layers'])
@@ -415,7 +420,9 @@ Der Mirror kann den Besitzer höchstens *nachahmen*. Der Elite soll *besser* wer
 3. Der neue Mittelwert ist der Durchschnitt der besten Kandidaten (*Cross-Entropy-Methode*). Der beste Kandidat wird auf frischen Seeds noch einmal gegen den Amtsinhaber geprüft, damit uns ein Glückstreffer nicht täuscht.
 
 Das ist eine einfache Variante von *Neuroevolution*; sie braucht keine Ableitungen, nur Spiele. Die Parameter unten sind **bewusst klein**, damit das Notebook in Minuten läuft.
-Für ein gutes Ergebnis nimmt man viel mehr Generationen. Dafür gibt es das Skript `ml/scripts/train_elite.py` (z. B. `--generations 30 --population 16`), das stundenlang laufen darf.'''),
+Für ein gutes Ergebnis nimmt man viel mehr Generationen. Dafür gibt es das Skript `ml/scripts/train_elite.py` (z. B. `--generations 30 --population 16`), das stundenlang laufen darf.
+
+**Schutz vor Überschreiben:** Existiert schon eine `elite.json` (z. B. aus einem langen Lauf mit `train_elite.py`) und ist `OVERWRITE_ELITE = False` (Voreinstellung in der Parameterzelle), speichert dieses Notebook sein Ergebnis stattdessen als `elite_notebook.json` (Verlauf: `elite_notebook_history.json`). Nur mit `OVERWRITE_ELITE = True` oder wenn noch keine `elite.json` existiert, wird `elite.json` geschrieben.'''),
         new_code_cell('''\
 import json
 from tankml.evolve import evolve
@@ -426,20 +433,26 @@ if QUICK:
 else:
     GENERATIONS, POPULATION, SEEDS, SECONDS, WORKERS = 5, 8, 2, 30, 4
 SIGMA = 0.05
+if (MODELS_DIR / 'elite.json').is_file() and not OVERWRITE_ELITE:
+    ELITE_NAME = 'elite_notebook'
+    print('Hinweis: Es gibt schon eine elite.json. Damit sie nicht überschrieben wird, speichert dieses Notebook '
+          'unter elite_notebook.json (zum Ersetzen OVERWRITE_ELITE = True setzen).')
+else:
+    ELITE_NAME = 'elite'
 print(f'Evolution: {GENERATIONS} Generationen, {POPULATION} Kandidaten, {SEEDS} Seed(s) je Gegner, {SECONDS} s je Partie')
 
 history = []
 def on_generation(gen, best, stats):
     history.append(stats)
-    (MODELS_DIR / f'elite_gen_{gen}.json').write_text(json.dumps(best), encoding='utf-8')
+    (MODELS_DIR / f'{ELITE_NAME}_gen_{gen}.json').write_text(json.dumps(best), encoding='utf-8')
     print(f'Generation {gen}/{GENERATIONS}: beste {stats["best"]:.2f}, Mittel {stats["mean"]:.2f}', flush=True)
 
 with SimulatorPool(WORKERS) as pool:
     elite, history_ret = evolve(mirror, pool, generations=GENERATIONS, population=POPULATION, sigma=SIGMA,
                                 seeds_per_eval=SEEDS, seconds=SECONDS, rng_seed=0, on_generation=on_generation)
-(MODELS_DIR / 'elite.json').write_text(json.dumps(elite), encoding='utf-8')
-(MODELS_DIR / 'elite_history.json').write_text(json.dumps(history, indent=1), encoding='utf-8')
-print('Elite gespeichert:', MODELS_DIR / 'elite.json')'''),
+(MODELS_DIR / f'{ELITE_NAME}.json').write_text(json.dumps(elite), encoding='utf-8')
+(MODELS_DIR / f'{ELITE_NAME}_history.json').write_text(json.dumps(history, indent=1), encoding='utf-8')
+print('Elite gespeichert:', MODELS_DIR / f'{ELITE_NAME}.json')'''),
         new_markdown_cell('### Fitness pro Generation\n\nSteigt die Fitness über die Generationen? Bei so wenigen Generationen sieht man eher Rauschen als einen klaren Trend. '
                           'Die Fitness wird außerdem mit anderen Seeds je Generation gemessen und schwankt deshalb auch ohne echten Fortschritt.'),
         new_code_cell('''\
@@ -498,7 +511,9 @@ class ExportedModel:
         return np.array([forward(self.model, row) for row in raw])
 
 
-ds = build_dataset(owner_df, seed=0)
+with_bots = bool(mirror['meta'].get('withBots', False))   # so wie in Notebook 04 trainiert
+ds = build_dataset(owner_df, bots_df if (with_bots and len(bots_df)) else None, bot_weight=0.3, seed=0)
+print('Mirror wurde', 'mit' if with_bots else 'ohne', 'Bot-Daten trainiert; der Datensatz wird entsprechend gebaut.')
 assert ds.features == mirror['features'], 'Merkmalsliste weicht vom gespeicherten Modell ab (andere Daten/WITH_BOTS?)'
 res = evaluate_classifier(ExportedModel(mirror), ds.X_test, ds.y_test)
 base = baseline_majority(ds.y_train, ds.y_test)
