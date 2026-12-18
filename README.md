@@ -111,6 +111,8 @@ Im Terminal **Ctrl + C** drücken.
 | Drehen          | ← → oder A D               |
 | Vor / Zurück    | ↑ ↓ oder W S               |
 | Schießen        | Leertaste (halten = Dauerfeuer) |
+| Mine legen      | ↓ + Leertaste (nur mit Minen-Power-up) |
+| Bot-Gehirn an/aus | B (nur im Spiel) |
 
 Wechselst du das Fenster (z. B. mit ⌘ + Tab), werden alle Tasten automatisch losgelassen.
 Dein Panzer fährt dann nicht ungewollt weiter.
@@ -125,10 +127,14 @@ Dein Panzer fährt dann nicht ungewollt weiter.
 - Kugeln **prallen einmal** an Wänden ab. Achtung: Nach dem Abprallen kann dich auch deine eigene Kugel treffen!
 - Höchstens **3 eigene Kugeln** gleichzeitig, mit kurzer Wartezeit zwischen den Schüssen.
 - Jede Partie hat eine **neue, zufällige Arena**, die spiegelsymmetrisch und damit fair ist.
-- Alle ca. 10 Sekunden erscheint ein **Power-up** (maximal 3 gleichzeitig), jedes wirkt 8 Sekunden:
+- Alle ca. 10 Sekunden erscheint ein **Power-up** (maximal 3 gleichzeitig), die zeitlich begrenzten wirken 8 Sekunden:
   - 🛡 **Schild**: fängt einen Treffer ab
   - ⫴ **Schnellfeuer**: kürzere Wartezeit, bis zu 6 Kugeln gleichzeitig
   - ⚡ **Tempo**: schnelleres Fahren und Drehen
+  - ↩ **Abprall**: eigene Kugeln prallen bis zu 3-mal ab (statt einmal)
+  - ◉ **Minen**: 3 Minen, die du mit **↓ + Leertaste** hinter dir ablegst. Eine Mine ist nach 1 s scharf,
+    hält 20 s und zerstört jeden Panzer, der sie berührt. Fremde Minen flimmern nur in der Nähe (ca. 80 px).
+  - ◌ **Tarnung**: 5 Sekunden fast unsichtbar für die anderen. Ein Schuss enttarnt dich kurz.
 
 ### Spielmodi
 
@@ -150,6 +156,118 @@ Dein Panzer fährt dann nicht ungewollt weiter.
 - Verlässt jemand die Partie, verschwindet sein Panzer, seine Punkte bleiben in der Wertung.
 - Verlässt der Host die Lobby, wird automatisch der nächste Spieler Host.
 
+### Bots und Schwierigkeitsstufen
+
+In der Lobby kann der Host (vor dem Start) Computer-Panzer hinzufügen, entfernen und ihre Stufe ändern.
+Bots zählen wie Spieler (höchstens 8 Panzer insgesamt). Tritt ein Mensch einer vollen Lobby bei,
+macht der zuletzt hinzugefügte Bot Platz. Verlässt der letzte Mensch die Partie, endet sie.
+
+| Stufe | Verhalten |
+|---|---|
+| **Rookie** | Regelbot: reagiert langsam (0,5 s), zielt ungenau, weicht nicht aus, nutzt keine Abpraller |
+| **Soldat** | Regelbot: reagiert schnell, zielt genau, weicht Kugeln aus, nutzt Abpraller und Power-ups |
+| **Spiegel** | Neuronales Netz, das dein eigenes Spiel nachahmt (Imitationslernen aus deinen Aufzeichnungen) |
+| **Elite** | Startet beim Spiegel und wurde durch Selbstspiel (Evolution) verbessert |
+| **Adaptiv** | Wechselt während der Partie zwischen Rookie, Soldat, Spiegel und Elite – je nach Kampfverlauf |
+
+**Spiegel** und **Elite** sind in der Lobby erst wählbar („nicht trainiert“), wenn die Dateien
+`models/mirror.json` bzw. `models/elite.json` existieren (siehe „Python einrichten“ und „Der CRISP-DM-Ablauf“).
+Fehlen oder fehlerhafte Dateien beenden den Server nicht, die Stufen bleiben dann nur gesperrt.
+Bots sehen nur, was ein Mensch auch sehen könnte, und steuern über dieselben fünf Tasten.
+
+### Überlebensmodus
+
+Im Modus **Überleben** spielen alle Menschen zusammen gegen Wellen von Bots.
+Jeder Mensch hat **3 Leben**, Bots respawnen nicht. Ist eine Welle besiegt, gibt es **5 Sekunden Pause**
+(mit einem Power-up), dann kommt die nächste, stärkere Welle. Das Spiel endet, wenn alle Menschen
+keine Leben mehr haben. Gewertet wird die Zahl der überstandenen Wellen. Bots musst du dafür nicht
+hinzufügen, die Wellen kommen automatisch.
+
+### Bot-Gehirn (Taste B)
+
+Mit **B** blendest du im Spiel das „Gehirn“ der Bots ein: Über jedem Bot siehst du, welche Tasten er gerade drückt,
+wie sicher sich das Modell ist und welche Strategie er verfolgt. Noch einmal **B** blendet es wieder aus.
+
+### Aufzeichnung
+
+In der Lobby gibt es den Schalter **„Spiel aufzeichnen“** (standardmäßig an). Jede Partie wird dann als
+`data/recordings/<Datum>_….jsonl` gespeichert (eine Zeile pro Messpunkt, ca. 10 pro Sekunde, plus Kopfzeile und Ergebniszeile).
+Eine abgebrochene Partie ergibt trotzdem eine gültige Datei.
+
+> **Wichtig:** In `data/recordings/` liegen **deine eigenen Aufzeichnungen**. Sie sind die Trainingsdaten
+> für den Spiegel-Bot und lassen sich nicht neu erzeugen. **Nicht löschen!** Der Ordner `data/` steht in
+> der `.gitignore` und wird nicht hochgeladen. Der Ordner `models/` entsteht erst durch das Training.
+
+### Fortschrittsseite
+
+Unter **<http://localhost:3000/progress>** (auch über den Link „Fortschritt der Bots“ in der Lobby) zeigt eine Seite
+mit Diagrammen, wie gut die Bots geworden sind: Genauigkeit des Spiegels, Verlauf der Evolution,
+Siegquoten der Stufen gegeneinander und dein Abschuss-Verhältnis (K/D) je Stufe. Die Daten kommen aus `models/progress.json`,
+das `evaluate.py` erzeugt. Ohne diese Datei zeigt die Seite einen Hinweis.
+
+---
+
+## Python einrichten (nur fürs Training der Bots)
+
+Das Spiel selbst braucht kein Python. Für Spiegel und Elite wird **Python 3.10 oder neuer** benötigt.
+Alles Lernen läuft in Python, Node simuliert nur das Spiel und führt die fertigen Modelle aus.
+
+```bash
+python3 -m venv ml/.venv
+source ml/.venv/bin/activate        # im Terminal, einmal pro Sitzung
+pip install -r ml/requirements.txt
+```
+
+**Deinen Spielernamen eintragen:** Damit deine Aufzeichnungen erkannt werden, muss der Name genau so geschrieben sein
+wie im Spiel. Zwei Wege:
+
+- dauerhaft: in `ml/tankml/config.py` bei `OWNER_NAME = 'Spieler'` deinen Namen eintragen, oder
+- einmalig: den Skripten `--owner "Dein Name"` mitgeben bzw. den Notebooks die Umgebungsvariable
+  `TANKML_OWNER="Dein Name"` (z. B. `TANKML_OWNER="Dein Name" jupyter lab`).
+
+Stimmt der Name nicht, nennt das Skript die gefundenen Namen. Es zählen nur Aufzeichnungen von **Menschen**,
+Bot-Namen funktionieren nicht als Besitzer.
+
+Die Python-Tests starten mit `npm run ml:test` (nutzt direkt `ml/.venv`, aktivieren ist dafür nicht nötig).
+
+### Der CRISP-DM-Ablauf
+
+Die Notebooks in `ml/notebooks/` folgen dem CRISP-DM-Prozess und werden der Reihe nach bearbeitet:
+
+| Notebook | Phase |
+|---|---|
+| `01_business_understanding.ipynb` | Ziel und Erfolgskriterien |
+| `02_data_understanding.ipynb` | Aufzeichnungen erkunden |
+| `03_data_preparation.ipynb` | Merkmale, Aktionen, Train/Val/Test |
+| `04_modeling.ipynb` | Spiegel trainieren, Evolution |
+| `05_evaluation.ipynb` | Turnier der Stufen, Abschuss-Verhältnis |
+| `06_deployment.ipynb` | Modelle ins Spiel bringen, `progress.json` |
+
+```bash
+source ml/.venv/bin/activate
+jupyter lab ml/notebooks
+```
+
+- Gibt es noch keine eigenen Aufzeichnungen, laufen die Notebooks im **Demo-Modus** mit Bot-Daten und schreiben nichts nach `data/` oder `models/`.
+- **Notebook 04** überschreibt ein vorhandenes `models/elite.json` **nicht** (`OVERWRITE_ELITE = False`):
+  Es schreibt dann `models/elite_notebook.json`. Die Notebooks 05 und 06 verwenden nur `models/elite.json`.
+- Notebooks neu erzeugen (falls nötig): `python ml/notebooks/_build.py`.
+
+**Für lange Läufe** gibt es Skripte (im aktivierten venv, im Projektordner):
+
+```bash
+# 1. Spiegel aus deinen Aufzeichnungen -> models/mirror.json
+python ml/scripts/train_mirror.py --owner "Dein Name"
+# 2. Elite per Selbstspiel -> models/elite.json (dauert; zum Testen: --generations 2 --population 4)
+python ml/scripts/train_elite.py
+# 3. Turnier und Auswertung -> models/progress.json
+python ml/scripts/evaluate.py --owner "Dein Name"
+```
+
+Optional: `python ml/scripts/generate_bot_data.py --matches 20` erzeugt Übungsdaten aus Bot-gegen-Bot-Partien
+(Standard-Ziel `data/recordings`, mit `--out` einen anderen Ordner wählen, damit deine eigenen Aufzeichnungen
+unberührt bleiben). Danach den Server neu starten, dann sind Spiegel und Elite in der Lobby wählbar.
+
 ---
 
 ## Projektstruktur
@@ -160,18 +278,38 @@ tank-arena/
 ├── package.json        Start- und Testbefehle, einzige Abhängigkeit: ws
 ├── README.md           diese Anleitung
 ├── server/
-│   ├── index.js        HTTP-Server (liefert client/ aus) + WebSocket-Server, zeigt die LAN-Adresse
-│   ├── room.js         Lobby: Spieler, Namen, Farben, Host, Einstellungen, Teams, Phasen
-│   ├── game.js         autoritative Spielsimulation (60 Ticks/s, 30 Updates/s)
+│   ├── index.js        HTTP-Server (liefert client/ aus, /progress, /data/progress.json) + WebSocket-Server
+│   ├── room.js         Lobby: Spieler, Bots, Namen, Farben, Host, Einstellungen, Teams, Phasen
+│   ├── game.js         kleine Brücke auf game/Game.js
+│   ├── game/           autoritative Simulation (60 Ticks/s, 30 Updates/s), aufgeteilt in
+│   │                   Game, tanks, bullets, powerups, mines, scoring, net und modes/ (ffa, teams, survival)
+│   ├── bots/           Bots: view (fairer Blick), features, pathfinding, BotController,
+│   │                   levels und policies/ (rules, mlp, adaptive)
+│   ├── recording/      Recorder: schreibt Partien als JSONL nach data/recordings/
+│   ├── headless/       runner.js: Simulation ohne Netzwerk für Python (stdin/stdout)
+│   ├── util/           Zufallsgenerator mit Seed
 │   ├── map.js          zufällige, symmetrische Arena mit Flood-Fill-Prüfung
-│   └── constants.js    alle Spielwerte (Tempo, Kugeln, Power-ups, Farben …)
+│   └── constants.js    alle Spielwerte (Tempo, Kugeln, Power-ups, Bots, Überleben …)
 ├── client/
 │   ├── index.html      Bildschirme: Name, Warten, Lobby, Spiel, Ergebnis
 │   ├── style.css       modernes dunkles Design (Glas-Karten, Glow)
-│   ├── lobby.js        Verbindung, Lobby-Oberfläche, Ergebnisbildschirm
-│   └── game.js         Canvas-Darstellung, Interpolation, Effekte, HUD, Tastatur
+│   ├── lobby.js        Verbindung, Lobby-Oberfläche (inkl. Bots), Ergebnisbildschirm
+│   ├── game.js         Start/Stopp und Zeichenschleife des Spiels
+│   ├── input.js net.js effects.js render.js hud.js   Tasten, Zustand, Effekte, Canvas, Anzeige
+│   ├── brain.js        Bot-Gehirn (Taste B)
+│   └── progress.html, progress.js   Fortschrittsseite mit Diagrammen
+├── ml/                 Python: Lernen und Auswerten (CRISP-DM)
+│   ├── requirements.txt, pytest.ini
+│   ├── tankml/         Bibliothek (Einlesen, Erkunden, Aufbereiten, Modell, Export, Simulation, Evolution, Auswertung)
+│   ├── scripts/        generate_bot_data, train_mirror, train_elite, evaluate
+│   ├── notebooks/      01–06 (CRISP-DM) und _build.py
+│   └── tests/          Python-Tests (pytest)
+├── data/recordings/    deine Aufzeichnungen (nicht in Git, nicht löschen!)
+├── models/             mirror.json, elite.json, progress.json – entsteht durch das Training
 └── test/
-    └── test.js         automatischer Test mit simulierten Spielern (Bots)
+    ├── test.js         Integrationstest mit simulierten Spielern
+    ├── unit/           Unit-Tests (node:test)
+    └── fixtures/       kleine Testdaten
 ```
 
 ### Technik in Kürze
@@ -189,10 +327,11 @@ tank-arena/
 ## Tests
 
 ```bash
-npm test
+npm test          # Spiel: Integrationstest + Unit-Tests
+npm run ml:test   # Python-Teil (braucht das venv aus „Python einrichten“)
 ```
 
-Der Test startet einen eigenen Server und verbindet bis zu 9 simulierte Spieler (Bots). Geprüft werden:
+`npm test` startet einen eigenen Server und verbindet bis zu 9 simulierte Spieler (Bots). Geprüft werden:
 
 - Karten: symmetrisch, alle Bereiche erreichbar, Startzonen frei (300 Karten)
 - Lobby: leere/doppelte/zu lange Namen, volle Lobby, eindeutige Farben, Farbwechsel, Host-Rechte, Host-Wechsel
@@ -206,6 +345,8 @@ Der Test startet einen eigenen Server und verbindet bis zu 9 simulierte Spieler 
 - Nachzügler während einer Partie
 - Verbindungsabbruch (Punkte bleiben, Ende bei zu wenigen Spielern)
 - Last mit 8 Bots: Tickrate, Updaterate und Paketgröße
+- Unit-Tests (`test/unit/`): neue Power-ups, Überlebensmodus, Bots (Regeln, Netz, adaptiv), Aufzeichnung, Headless-Runner
+- Fehlende oder defekte Modelldateien, Bots in voller Lobby, Partieende ohne Menschen
 
 ---
 
@@ -242,3 +383,5 @@ Dann der Reihe nach prüfen:
 | „Verbindung zum Server verloren“ | Server neu starten und die Seite neu laden. |
 | Darstellung ruckelt | Andere Programme/Tabs schließen. Das Spiel benötigt einen aktuellen Browser (Safari 16.2+ oder Chrome 111+). |
 | Spielwerte anpassen | Alle Werte (Tempo, Kugeln, Power-up-Dauer …) stehen in `server/constants.js`. |
+| Spiegel/Elite sind gesperrt („nicht trainiert“) | `models/mirror.json` bzw. `models/elite.json` fehlt. Erst trainieren (siehe „Der CRISP-DM-Ablauf“), dann den Server neu starten. |
+| Training: „Keine Daten für Spieler …“ | `--owner` bzw. `OWNER_NAME` stimmt nicht mit dem Namen im Spiel überein. Das Skript nennt die gefundenen Namen. |
