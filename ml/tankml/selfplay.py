@@ -7,13 +7,16 @@ lernt die Züge des Besitzers (Gewicht 1) und diese gewichteten Züge. Es wird n
 Testpartien mindestens so gut ist wie das bisherige.
 """
 import tempfile
+from collections import deque
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from .export import export_mlp, load_exported
 from .io import load_recording
-from .prepare import clean
+from .model import train_mlp
+from .prepare import build_dataset, clean
 
 HALF_LIFE = 1.0     # s: nach dieser Zeit zählt ein Ereignis nur noch halb
 WINDOW = 3.0        # s: spätere Ereignisse zählen gar nicht
@@ -25,6 +28,8 @@ ROUNDS = 10
 MATCHES = 200
 SECONDS = 60
 BENCH = 40
+BENCH_SEED0 = 10_000   # feste Testpartien: Seeds BENCH_SEED0 .. BENCH_SEED0 + games - 1
+SHOTS_BAND = (0.5, 3.0)   # erlaubte Schüsse je Partie relativ zum Besitzer
 
 
 def credit(t, events, half_life=HALF_LIFE, window=WINDOW):
@@ -98,3 +103,97 @@ def play_round(model, mirror, sim, round_no, matches=MATCHES, seconds=SECONDS, s
         return pd.DataFrame()
     out['weight'] = round_weights(np.concatenate(G), beta, w_max)
     return out
+
+
+def benchmark(model, mirror, sim, games=BENCH, seconds=SECONDS):
+    """Feste Testpartien gegen Soldat und Mirror (immer dieselben Seeds) -> Kennzahlen.
+
+    Sieg = mehr Abschüsse als der Gegner, Unentschieden zählt halb. score = Mittel der beiden Siegquoten."""
+    learner = {'policy': 'mlp', 'model': model}
+    opps = {'vsSoldier': {'policy': 'rules', 'level': 'soldier'}, 'vsMirror': {'policy': 'mlp', 'model': mirror}}
+    seeds = [BENCH_SEED0 + i for i in range(games)]
+    jobs = [{'bots': [learner, opp], 'seed': s, 'seconds': seconds} for opp in opps.values() for s in seeds]
+    res = sim.map(jobs)
+    out, kills, deaths, shots = {}, 0, 0, 0
+    for j, key in enumerate(opps):
+        points = 0.0
+        for r in res[j * games:(j + 1) * games]:
+            me, other = r['result']['bots'][0], r['result']['bots'][1]
+            points += 1.0 if me['kills'] > other['kills'] else 0.5 if me['kills'] == other['kills'] else 0.0
+            kills += me['kills']
+            deaths += me['deaths']
+            shots += me['shots']
+        out[key] = points / games
+    out['kd'] = kills / max(deaths, 1)
+    out['shotsPerMatch'] = shots / (2 * games)
+    out['score'] = (out['vsSoldier'] + out['vsMirror']) / 2
+    return out
+
+
+def owner_shots_per_minute(recs, owner, kinds=('human',)):
+    """Schüsse des Besitzers pro Minute über alle seine Aufnahmen (0, wenn er nicht vorkommt)."""
+    shots, minutes = 0, 0.0
+    for r in recs:
+        s = r.samples
+        mine = s[s['name'] == owner]
+        if kinds is not None:
+            mine = mine[mine['kind'].isin(kinds)]
+        if mine.empty:
+            continue
+        tanks = set(int(t) for t in mine['tank'].unique())
+        minutes += (mine['t'].max() - mine['t'].min()) / 60
+        ev = r.events
+        shots += sum(1 for n, d in zip(ev['name'], ev['data']) if n == 'shot' and isinstance(d, dict) and d.get('tank') in tanks)
+    return shots / minutes if minutes > 0 else 0.0
+
+
+def accept(candidate, current, owner_spm, seconds=SECONDS):
+    """Übernehmen, wenn mindestens so gut wie bisher und die Schüsse je Partie im erlaubten Band um den Besitzer liegen."""
+    per_match = owner_spm * seconds / 60
+    lo, hi = SHOTS_BAND[0] * per_match, SHOTS_BAND[1] * per_match
+    return candidate['score'] >= current['score'] and lo <= candidate['shotsPerMatch'] <= hi
+
+
+def _row(round_no, stats, accepted):
+    return {'round': round_no, 'vsSoldier': stats['vsSoldier'], 'vsMirror': stats['vsMirror'],
+            'kd': stats['kd'], 'shotsPerMatch': stats['shotsPerMatch'], 'accepted': bool(accepted)}
+
+
+def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matches=MATCHES, seconds=SECONDS,
+            bench=BENCH, self_share=SELF_SHARE, keep_rounds=KEEP_ROUNDS, seed=0, work_dir=None, on_round=None,
+            hidden=(64, 64), max_iter=200, half_life=HALF_LIFE, window=WINDOW, beta=BETA, w_max=W_MAX):
+    """Runden-Schleife -> (bestes übernommenes Modell, Verlauf). Zeile 0 = Startmodell (Mirror) auf den Testpartien.
+
+    `on_round(runde, bestes_modell, zeile)` wird nach jeder Zeile aufgerufen (auch Runde 0). Der Mirror-Gegner in
+    Selbstspiel und Testpartien ist immer `start_model`."""
+    current, cur_stats = start_model, benchmark(start_model, start_model, sim, bench, seconds)
+    history = [_row(0, cur_stats, True)]
+    if on_round:
+        on_round(0, current, history[0])
+    replay = deque(maxlen=max(1, keep_rounds))
+    aug = aug_df if aug_df is not None and len(aug_df) else None
+    with tempfile.TemporaryDirectory(prefix='tankml_elite_') as tmp:
+        out_dir = Path(work_dir or tmp)
+        for r in range(1, rounds + 1):
+            rows = play_round(current, start_model, sim, r, matches, seconds, seed, half_life, window, beta, w_max)
+            if rows is not None and len(rows):
+                replay.append(rows)
+            if not replay:
+                row = _row(r, cur_stats, False)
+            else:
+                ds = build_dataset(owner_df, df_aug=aug, df_weighted=pd.concat(list(replay), ignore_index=True),
+                                   weighted_share=self_share, seed=0)
+                clf = train_mlp(ds, hidden=hidden, max_iter=max_iter, seed=seed + r)
+                path = out_dir / f'candidate_{r}.json'
+                export_mlp(clf, ds.features, ds.mean, ds.std, path)
+                cand = load_exported(path)
+                stats = benchmark(cand, start_model, sim, bench, seconds)
+                ok = accept(stats, cur_stats, owner_spm, seconds)
+                if ok:
+                    cand['meta'] = {**(cand.get('meta') or {}), 'name': 'elite', 'round': r, 'score': stats['score']}
+                    current, cur_stats = cand, stats
+                row = _row(r, stats, ok)
+            history.append(row)
+            if on_round:
+                on_round(r, current, row)
+    return current, history

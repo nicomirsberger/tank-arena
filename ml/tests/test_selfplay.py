@@ -57,3 +57,73 @@ def test_opponent_pool_rotation(tiny_mirror):
     assert [p.get('level') for p in pool[:2]] == ['rookie', 'soldier']
     assert pool[2]['model'] is tiny_mirror and pool[3]['model'] == {'x': 1}
     assert not any(p.get('greedy') for p in pool)
+
+
+def test_benchmark_is_deterministic(tiny_mirror):
+    from tankml.selfplay import benchmark
+    from tankml.sim import SimulatorPool
+    with SimulatorPool(2) as pool:
+        a = benchmark(tiny_mirror, tiny_mirror, pool, games=4, seconds=10)
+        b = benchmark(tiny_mirror, tiny_mirror, pool, games=4, seconds=10)
+    assert a == b and set(a) == {'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'score'}
+    assert a['score'] == pytest.approx((a['vsSoldier'] + a['vsMirror']) / 2)
+    assert 0 <= a['vsSoldier'] <= 1 and 0 <= a['vsMirror'] <= 1
+
+
+def test_accept_rules():
+    from tankml.selfplay import accept
+    cur = {'score': 0.3, 'shotsPerMatch': 10}
+    assert accept({'score': 0.3, 'shotsPerMatch': 10}, cur, owner_spm=10)
+    assert not accept({'score': 0.29, 'shotsPerMatch': 10}, cur, owner_spm=10)
+    assert not accept({'score': 0.9, 'shotsPerMatch': 31}, cur, owner_spm=10)   # > 3x (60-s-Partie)
+    assert not accept({'score': 0.9, 'shotsPerMatch': 4.9}, cur, owner_spm=10)  # < 0,5x
+    assert accept({'score': 0.9, 'shotsPerMatch': 5}, cur, owner_spm=20, seconds=30)
+
+
+def test_owner_shots_per_minute(tmp_path):
+    from tankml.io import load_recording
+    from tankml.selfplay import owner_shots_per_minute
+    from tankml.config import REPO_ROOT
+    rec = load_recording(REPO_ROOT / 'test' / 'fixtures' / 'fixture_recording.jsonl')
+    s = rec.samples
+    tank = int(s[s['name'] == 'Bot Soldat 2']['tank'].iloc[0])
+    shots = sum(1 for n, d in zip(rec.events['name'], rec.events['data']) if n == 'shot' and d['tank'] == tank)
+    minutes = (s[s['tank'] == tank]['t'].max() - s[s['tank'] == tank]['t'].min()) / 60
+    assert owner_shots_per_minute([rec], 'Bot Soldat 2', kinds=None) == pytest.approx(shots / minutes)
+    assert owner_shots_per_minute([rec], 'Niemand', kinds=None) == 0.0
+
+
+def test_improve_two_rounds_history_and_callback(tiny_mirror, owner_frames):
+    from tankml.selfplay import improve
+    from tankml.sim import SimulatorPool
+    seen = []
+    with SimulatorPool(2) as pool:
+        best, hist = improve(tiny_mirror, *owner_frames, pool, owner_spm=10, rounds=2, matches=4,
+                             seconds=10, bench=4, on_round=lambda r, m, row: seen.append(r))
+    assert [h['round'] for h in hist] == [0, 1, 2] and seen == [0, 1, 2]
+    assert hist[0]['accepted'] is True
+    assert set(hist[1]) == {'round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'accepted'}
+    assert best['features'] and best['meta']['name'] in ('elite', tiny_mirror['meta'].get('name'))
+
+
+def test_improve_skips_round_without_rows(tiny_mirror, owner_frames, monkeypatch):
+    import tankml.selfplay as sp
+    from tankml.sim import SimulatorPool
+    monkeypatch.setattr(sp, 'play_round', lambda *a, **k: pd.DataFrame())
+    with SimulatorPool(1) as pool:
+        best, hist = sp.improve(tiny_mirror, *owner_frames, pool, owner_spm=10, rounds=1, matches=1,
+                                seconds=5, bench=2)
+    assert hist[1]['accepted'] is False and best == tiny_mirror
+
+
+def test_improve_rejects_worse_candidate(tiny_mirror, owner_frames, monkeypatch):
+    """Gate: Ein Kandidat mit schlechterer Punktzahl wird verworfen, das Startmodell bleibt."""
+    import tankml.selfplay as sp
+    from tankml.sim import SimulatorPool
+    scores = iter([{'vsSoldier': 0.5, 'vsMirror': 0.5, 'kd': 1, 'shotsPerMatch': 10, 'score': 0.5},
+                   {'vsSoldier': 0.1, 'vsMirror': 0.1, 'kd': 1, 'shotsPerMatch': 10, 'score': 0.1}])
+    monkeypatch.setattr(sp, 'benchmark', lambda *a, **k: next(scores))
+    with SimulatorPool(1) as pool:
+        best, hist = sp.improve(tiny_mirror, *owner_frames, pool, owner_spm=10, rounds=1, matches=2,
+                                seconds=10, bench=2)
+    assert hist[1]['accepted'] is False and best == tiny_mirror
