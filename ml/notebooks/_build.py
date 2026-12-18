@@ -106,7 +106,7 @@ Im Spiel sollen Computergegner in fünf Schwierigkeitsstufen auftreten: **Rookie
 Rookie und Soldat sind von Hand geschriebene Regeln. Interessant für Data Science sind die beiden gelernten Stufen:
 
 * **Mirror** lernt aus den Aufnahmen der eigenen Spielweise (Nachahmungslernen, *Imitation Learning*). Er soll sich so verhalten wie der Besitzer.
-* **Elite** startet beim Mirror und verbessert sich durch Selbstspiel (*Evolution*): zufällige Veränderungen der Gewichte, die besten bleiben.
+* **Elite** startet beim Mirror und lernt aus seinen eigenen Partien: Züge vor einem Abschuss zählen mehr, Züge vor dem eigenen Tod weniger (*gewichtetes Nachahmungslernen aus Selbstspiel*).
 
 Die gesamte Datenanalyse und das Training laufen in **Python** (numpy, pandas, scikit-learn, matplotlib). Das Spiel selbst (Node.js)
 simuliert nur und führt am Ende die fertigen Gewichte aus.
@@ -137,7 +137,7 @@ kein Grund, die Auswertung zu ändern. Zum Vergleich: Es gibt 18 Aktionen, reine
 | 01 | Geschäftsverständnis | Ziele und Kriterien (dieses Notebook) |
 | 02 | Datenverständnis | Überblick und Qualität der Aufnahmen |
 | 03 | Datenaufbereitung | sauberer Trainings-, Validierungs- und Testdatensatz |
-| 04 | Modellierung | Mirror-Modell (Training) und Elite-Modell (Evolution) |
+| 04 | Modellierung | Mirror-Modell (Training) und Elite-Modell (Lernen aus Selbstspiel) |
 | 05 | Evaluation | Genauigkeit, Turnier, Abgleich mit den Kriterien, `progress.json` |
 | 06 | Bereitstellung | Export, Prüfung, Einsatz im Spiel |
 
@@ -160,7 +160,7 @@ for i, label in enumerate(config.ACTION_LABELS):
         new_markdown_cell('''\
 ## Fazit dieser Phase
 
-Das Problem ist ein **Klassifikationsproblem** (Merkmale -> eine von 18 Aktionen) für den Mirror und ein **Optimierungsproblem** (Gewichte -> Siegquote) für den Elite.
+Das Problem ist ein **Klassifikationsproblem** (Merkmale -> eine von 18 Aktionen) für den Mirror – und für den Elite ebenfalls, nur mit **Gewichten aus dem Spielerfolg**: Züge, auf die ein Abschuss folgt, zählen mehr (Belohnung als Gewicht).
 Als Nächstes schauen wir uns die Daten an (Notebook 02).'''),
     ]
     save('01_business_understanding.ipynb', c)
@@ -345,7 +345,7 @@ Weiter mit dem Training in Notebook 04.'''),
 def nb04():
     c = standard_start('# Phase 4: Modellierung (Modeling)',
                        'Zuerst trainieren wir den **Mirror** (überwachtes Lernen aus den Aufnahmen), danach entsteht der **Elite** '
-                       'durch Selbstspiel-Evolution. Beide Modelle werden in `MODELS_DIR` gespeichert.',
+                       'durch Lernen aus den eigenen Partien (Selbstspiel). Beide Modelle werden in `MODELS_DIR` gespeichert.',
                        extra_params=(
                            "# True: eine vorhandene models/elite.json (z. B. aus einem langen Lauf mit train_elite.py) darf ersetzt werden\n"
                            "OVERWRITE_ELITE = False\n"))
@@ -416,65 +416,96 @@ mirror = export_mlp(clf, ds.features, ds.mean, ds.std, MODELS_DIR / 'mirror.json
 n_weights = sum(np.asarray(L['W']).size + len(L['b']) for L in mirror['layers'])
 print(f'Gespeichert: {MODELS_DIR / "mirror.json"}  ({len(mirror["features"])} Merkmale, {n_weights} Gewichte)')'''),
         new_markdown_cell('''\
-## Elite: Evolution durch Selbstspiel
+## Elite: Lernen aus den eigenen Partien
 
-Der Mirror kann den Besitzer höchstens *nachahmen*. Der Elite soll *besser* werden. Dafür ändern wir die Gewichte direkt und messen, wie oft das Ergebnis im Spiel gewinnt:
+Der Mirror kann den Besitzer höchstens *nachahmen*. Der Elite soll *besser* werden. Er lernt in **Runden** aus seinen eigenen Partien
+(*gewichtetes Nachahmungslernen aus Selbstspiel*):
 
-1. Aus dem Mittelwert der Gewichte werden `population` Kandidaten durch **Gauß-Rauschen** (Stärke `sigma`) erzeugt.
-2. Jeder Kandidat spielt Duelle gegen Soldat, Mirror und den bisher besten Elite. **Fitness** = Abschüsse - Tode + 0,2 x Trefferquote (Mittel über die Duelle).
-3. Der neue Mittelwert ist der Durchschnitt der besten Kandidaten (*Cross-Entropy-Methode*). Der beste Kandidat wird auf frischen Seeds noch einmal gegen den Amtsinhaber geprüft, damit uns ein Glückstreffer nicht täuscht.
+1. **Selbstspiel:** Der aktuelle Elite spielt viele Duelle gegen Rookie, Soldat, Mirror und seine letzte Version (Aktionen gezogen wie im Spiel).
+2. **Bewertung jedes Zuges:** Für einen Zug zur Zeit $t$ zählen die Ereignisse der nächsten 3 Sekunden:
+   $G = \sum s \cdot 0{,}5^{(t_e - t)/1\,\mathrm{s}}$ mit $s = +1$ für einen eigenen Abschuss und $s = -1$ für den eigenen Tod.
+3. **Gewicht:** $w = \min\big(e^{(G - \bar G)/0{,}5},\ 20\big)$ – Züge vor einem Abschuss zählen bis zu 20-mal mehr, Züge vor dem eigenen Tod weniger,
+   gewöhnliche Züge etwa einfach.
+4. **Training:** Ein neues Netz lernt die Züge des Besitzers (Gewicht 1, mit Spiegelungen) **und** die gewichteten Selbstspiel-Züge der letzten
+   drei Runden (zusammen die Hälfte des Trainingsgewichts). So bleibt die Spielweise des Besitzers erhalten.
+5. **Prüfung:** Das neue Modell spielt feste Testpartien (immer dieselben Seeds) gegen Soldat und Mirror. Es wird nur **übernommen**, wenn es
+   mindestens so gut ist wie das bisherige und nicht auffällig anders schießt (0,5- bis 3-mal so oft wie der Besitzer) – kein „Dauerfeuer“-Trick.
 
-Das ist eine einfache Variante von *Neuroevolution*; sie braucht keine Ableitungen, nur Spiele. Die Parameter unten sind **bewusst klein**, damit das Notebook in Minuten läuft.
-Für ein gutes Ergebnis nimmt man viel mehr Generationen. Dafür gibt es das Skript `ml/scripts/train_elite.py` (z. B. `--generations 30 --population 16`), das stundenlang laufen darf.
+### Versuch 1: Evolution der Gewichte
 
-**Schutz vor Überschreiben:** Existiert schon eine `elite.json` (z. B. aus einem langen Lauf mit `train_elite.py`) und ist `OVERWRITE_ELITE = False` (Voreinstellung in der Parameterzelle), speichert dieses Notebook sein Ergebnis stattdessen als `elite_notebook.json` (Verlauf: `elite_notebook_history.json`). Nur mit `OVERWRITE_ELITE = True` oder wenn noch keine `elite.json` existiert, wird `elite.json` geschrieben.'''),
+Zuerst haben wir den Elite durch **Evolution** verbessert: zufälliges Rauschen auf alle rund 9 000 Gewichte, die besten Kandidaten bleiben.
+Gemessen auf den echten Daten (40 Duelle je Gegner):
+
+| Variante | Siege gegen Soldat (von 40) | K/D gegen Soldat | Schüsse je Partie |
+|---|---|---|---|
+| Mirror (Start) | 1 | 0,15 | 13 |
+| Evolution, Fitness Abschüsse − Tode | 0 | 0,01 | 0,9 (hat gelernt, sich zu verstecken) |
+| Evolution, Fitness 3 · Abschüsse − Tode | 3–5 | 0,23 | 120 (hat gelernt, dauernd zu feuern) |
+
+Die Zufallssuche findet bei so vielen Gewichten keine bessere Spielweise, sondern Tricks. Deshalb lernt der Elite jetzt aus einzelnen
+Zügen – Tausende Signale je Runde statt einer Zahl je Kandidat. Ein Stück CRISP-DM: zurück von der Evaluation in die Modellierung.
+
+Die Parameter unten sind **bewusst klein**, damit das Notebook in Minuten läuft. Den langen Lauf macht `ml/scripts/train_elite.py`
+(Voreinstellung 10 Runden mit je 200 Partien, siehe README).
+
+**Schutz vor Überschreiben:** Existiert schon eine `elite.json` und ist `OVERWRITE_ELITE = False` (Voreinstellung), speichert dieses Notebook
+sein Ergebnis als `elite_notebook.json` (Verlauf: `elite_notebook_history.json`).'''),
         new_code_cell('''\
 import json
-from tankml.evolve import evolve
+from tankml.selfplay import improve, owner_shots_per_minute
 from tankml.sim import SimulatorPool
 
 if QUICK:
-    GENERATIONS, POPULATION, SEEDS, SECONDS, WORKERS = 2, 2, 1, 5, 1
+    ROUNDS, MATCHES, SECONDS, BENCH, WORKERS = 2, 4, 10, 4, 1
 else:
-    GENERATIONS, POPULATION, SEEDS, SECONDS, WORKERS = 5, 8, 2, 30, 4
-SIGMA = 0.05
+    ROUNDS, MATCHES, SECONDS, BENCH, WORKERS = 4, 100, 60, 20, 4
 if (MODELS_DIR / 'elite.json').is_file() and not OVERWRITE_ELITE:
     ELITE_NAME = 'elite_notebook'
     print('Hinweis: Es gibt schon eine elite.json. Damit sie nicht überschrieben wird, speichert dieses Notebook '
           'unter elite_notebook.json (zum Ersetzen OVERWRITE_ELITE = True setzen).')
 else:
     ELITE_NAME = 'elite'
-print(f'Evolution: {GENERATIONS} Generationen, {POPULATION} Kandidaten, {SEEDS} Seed(s) je Gegner, {SECONDS} s je Partie')
+owner_spm = owner_shots_per_minute(recs, OWNER_NAME)
+print(f'Besitzer: {owner_spm:.1f} Schüsse pro Minute')
+print(f'Lernen aus Selbstspiel: {ROUNDS} Runden, {MATCHES} Partien je Runde, {BENCH} Testpartien je Gegner, {SECONDS} s je Partie')
 
 history = []
-def on_generation(gen, best, stats):
-    history.append(stats)
-    (MODELS_DIR / f'{ELITE_NAME}_gen_{gen}.json').write_text(json.dumps(best), encoding='utf-8')
-    print(f'Generation {gen}/{GENERATIONS}: beste {stats["best"]:.2f}, Mittel {stats["mean"]:.2f}', flush=True)
+def on_round(r, best, row):
+    history.append(row)
+    (MODELS_DIR / f'{ELITE_NAME}_round_{r}.json').write_text(json.dumps(best), encoding='utf-8')
+    status = 'Start' if r == 0 else ('übernommen' if row['accepted'] else 'verworfen')
+    print(f'Runde {r}: gegen Soldat {row["vsSoldier"]:.0%}, gegen Mirror {row["vsMirror"]:.0%}, '
+          f'Schüsse/Partie {row["shotsPerMatch"]:.1f} – {status}', flush=True)
 
 with SimulatorPool(WORKERS) as pool:
-    elite, history_ret = evolve(mirror, pool, generations=GENERATIONS, population=POPULATION, sigma=SIGMA,
-                                seeds_per_eval=SEEDS, seconds=SECONDS, rng_seed=0, on_generation=on_generation)
+    elite, _ = improve(mirror, owner_df, aug_df, pool, owner_spm, rounds=ROUNDS, matches=MATCHES,
+                       seconds=SECONDS, bench=BENCH, on_round=on_round,
+                       hidden=(16,) if QUICK else (64, 64), max_iter=20 if QUICK else 200)
 (MODELS_DIR / f'{ELITE_NAME}.json').write_text(json.dumps(elite), encoding='utf-8')
 (MODELS_DIR / f'{ELITE_NAME}_history.json').write_text(json.dumps(history, indent=1), encoding='utf-8')
 print('Elite gespeichert:', MODELS_DIR / f'{ELITE_NAME}.json')'''),
-        new_markdown_cell('### Fitness pro Generation\n\nSteigt die Fitness über die Generationen? Bei so wenigen Generationen sieht man eher Rauschen als einen klaren Trend. '
-                          'Die Fitness wird außerdem mit anderen Seeds je Generation gemessen und schwankt deshalb auch ohne echten Fortschritt.'),
+        new_markdown_cell('### Siegquote je Runde\n\nSteigt die Siegquote über die Runden? Gemessen wird immer auf denselben Testpartien, '
+                          'deshalb sind die Runden direkt vergleichbar. Hohle Punkte = Runde verworfen (das bisherige Modell blieb). '
+                          'Bei wenigen Testpartien schwankt die Quote trotzdem stark.'),
         new_code_cell('''\
 hist = pd.DataFrame(history)
 display(hist.round(3))
 fig, ax = plt.subplots(figsize=(7, 3.8))
-ax.plot(hist['gen'], hist['best'], marker='o', label='bester Kandidat')
-ax.plot(hist['gen'], hist['mean'], marker='s', label='Mittel der Population')
-ax.set_title('Fitness pro Generation (Elite-Evolution)')
-ax.set_xlabel('Generation')
-ax.set_ylabel('Fitness (Abschüsse - Tode + 0,2 x Trefferquote)')
+for col, label, style in (('vsSoldier', 'gegen Soldat', '-'), ('vsMirror', 'gegen Mirror', '--')):
+    ax.plot(hist['round'], hist[col], style, label=label)
+    ok = hist['accepted'].astype(bool)
+    ax.scatter(hist['round'][ok], hist[col][ok], zorder=3)
+    ax.scatter(hist['round'][~ok], hist[col][~ok], facecolors='none', edgecolors='gray', zorder=3)
+ax.set_title('Siegquote je Runde (Elite lernt aus Selbstspiel)')
+ax.set_xlabel('Runde')
+ax.set_ylabel('Siegquote (Unentschieden = halb)')
+ax.set_ylim(0, 1)
 ax.legend()
 plt.show()'''),
         new_markdown_cell('''\
 ## Fazit
 
-Wir haben zwei Modelle gespeichert: **Mirror** (überwacht aus den Aufnahmen) und **Elite** (Evolution). Ob sie gut genug sind, entscheidet erst die Evaluation in Notebook 05:
+Wir haben zwei Modelle gespeichert: **Mirror** (überwacht aus den Aufnahmen) und **Elite** (Lernen aus Selbstspiel). Ob sie gut genug sind, entscheidet erst die Evaluation in Notebook 05:
 die Genauigkeit auf *ungesehenen* Testpartien und die Siegquote im Turnier.'''),
     ]
     save('04_modeling.ipynb', c)
@@ -634,7 +665,7 @@ if DEMO:
 
 * Die Kriterien sind **Ziele**. Wird ein Ziel verfehlt, steht das hier so drin; wir passen weder die Testdaten noch die Schwelle nachträglich an.
 * **Mirror:** Wichtig ist der Abstand zur Basislinie, nicht allein die Prozentzahl. Wenige eigene Partien bedeuten wenige Testpartien und damit eine unsichere Schätzung.
-* **Elite:** Mit nur wenigen Spielen je Paar sind die Konfidenzintervalle breit. Überlappen sie sich, darf man nicht behaupten, einer sei besser. Mehr Generationen (`train_elite.py`) und mehr Turnierspiele (`evaluate.py`) verbessern beides.
+* **Elite:** Mit nur wenigen Spielen je Paar sind die Konfidenzintervalle breit. Überlappen sie sich, darf man nicht behaupten, einer sei besser. Mehr Runden (`train_elite.py`) und mehr Turnierspiele (`evaluate.py`) verbessern beides.
 * Grenzen: Die Fitness wird nur gegen drei Gegner gemessen (Überanpassung an sie ist möglich), und menschliches Verhalten enthält Zufall, den kein Modell vorhersagen kann.'''),
     ]
     save('05_evaluation.ipynb', c)
@@ -711,8 +742,8 @@ if not (MODELS_DIR / 'elite.json').is_file():
 ## Ausblick und Grenzen
 
 * **Mehr Daten:** Je mehr Partien, desto verlässlicher Mirror und Test. Besonders unterschiedliche Spielsituationen (Karten, Modi) helfen.
-* **Längere Evolution:** Das Notebook rechnet nur wenige Generationen. Die Skripte erlauben Läufe über Nacht.
-* **Bessere Merkmale/Modelle:** z. B. Verlauf der letzten Schritte als Merkmal, größeres Netz, andere Evolutionsverfahren. Das MLP sieht nur den aktuellen Moment, nicht die Vorgeschichte.
+* **Längeres Training:** Das Notebook rechnet nur wenige Runden. `train_elite.py` erlaubt lange Läufe (mehr Runden, mehr Partien je Runde).
+* **Bessere Merkmale/Modelle:** z. B. Verlauf der letzten Schritte als Merkmal, größeres Netz, echtes Verstärkungslernen (z. B. PPO) statt gewichteter Nachahmung. Das MLP sieht nur den aktuellen Moment und die zuletzt gedrückten Tasten, nicht die längere Vorgeschichte.
 * **Überwachung:** Das Spiel misst weiter, wie der Besitzer gegen die Stufen abschneidet (K/D in Notebook 05). Wird er deutlich besser, ist es Zeit für neues Training: der CRISP-DM-Kreislauf beginnt von vorn.'''),
     ]
     save('06_deployment.ipynb', c)

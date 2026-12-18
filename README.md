@@ -167,7 +167,7 @@ macht der zuletzt hinzugefügte Bot Platz. Verlässt der letzte Mensch die Parti
 | **Rookie** | Regelbot: reagiert langsam (0,5 s), zielt ungenau, weicht nicht aus, nutzt keine Abpraller |
 | **Soldat** | Regelbot: reagiert schnell, zielt genau, weicht Kugeln aus, nutzt Abpraller und Power-ups |
 | **Spiegel** | Neuronales Netz, das dein eigenes Spiel nachahmt (Imitationslernen aus deinen Aufzeichnungen) |
-| **Elite** | Startet beim Spiegel und wurde durch Selbstspiel (Evolution) verbessert |
+| **Elite** | Startet beim Spiegel und lernt aus seinen eigenen Partien: Züge vor einem Abschuss zählen mehr |
 | **Adaptiv** | Wechselt während der Partie zwischen Rookie, Soldat, Spiegel und Elite – je nach Kampfverlauf |
 
 **Spiegel** und **Elite** sind in der Lobby erst wählbar („nicht trainiert“), wenn die Dateien
@@ -202,7 +202,7 @@ Eine abgebrochene Partie ergibt trotzdem eine gültige Datei.
 ### Fortschrittsseite
 
 Unter **<http://localhost:3000/progress>** (auch über den Link „Fortschritt der Bots“ in der Lobby) zeigt eine Seite
-mit Diagrammen, wie gut die Bots geworden sind: Genauigkeit des Spiegels, Verlauf der Evolution,
+mit Diagrammen, wie gut die Bots geworden sind: Genauigkeit des Spiegels, Siegquote des Elite je Trainingsrunde,
 Siegquoten der Stufen gegeneinander und dein Abschuss-Verhältnis (K/D) je Stufe. Die Daten kommen aus `models/progress.json`,
 das `evaluate.py` erzeugt. Ohne diese Datei zeigt die Seite einen Hinweis.
 
@@ -240,7 +240,7 @@ Die Notebooks in `ml/notebooks/` folgen dem CRISP-DM-Prozess und werden der Reih
 | `01_business_understanding.ipynb` | Ziel und Erfolgskriterien |
 | `02_data_understanding.ipynb` | Aufzeichnungen erkunden |
 | `03_data_preparation.ipynb` | Merkmale, Aktionen, Train/Val/Test |
-| `04_modeling.ipynb` | Spiegel trainieren, Evolution |
+| `04_modeling.ipynb` | Spiegel trainieren, Elite lernt aus Selbstspiel |
 | `05_evaluation.ipynb` | Turnier der Stufen, Abschuss-Verhältnis |
 | `06_deployment.ipynb` | Modelle ins Spiel bringen, `progress.json` |
 
@@ -262,9 +262,10 @@ jupyter lab ml/notebooks
 ```bash
 # 1. Spiegel aus deinen Aufzeichnungen -> models/mirror.json
 python ml/scripts/train_mirror.py --owner "Dein Name"
-# 2. Elite per Selbstspiel -> models/elite.json (dauert; zum Testen: --generations 2 --population 4)
-#    Eine vorhandene elite.json wird vorher als elite_backup_<Zeit>.json gesichert; Strg+C speichert das bisher beste Modell.
-python ml/scripts/train_elite.py
+# 2. Elite lernt aus Selbstspiel -> models/elite.json (Standard 10 Runden à 200 Partien, ca. 2–3 Min. je Runde;
+#    zum Testen: --rounds 2 --matches 20 --bench 10). Eine vorhandene elite.json wird vorher als
+#    elite_backup_<Zeit>.json gesichert; Strg+C speichert das beste bisher übernommene Modell.
+python ml/scripts/train_elite.py --owner "Dein Name"
 # 3. Turnier und Auswertung -> models/progress.json
 python ml/scripts/evaluate.py --owner "Dein Name"
 ```
@@ -282,6 +283,12 @@ bestehen weiter nur aus echten Partien. Mit `--no-mirror` schaltest du das ab; i
 waren (`prev_left`, `prev_right`, `prev_forward`, `prev_back`, `prev_fire`) – Menschen halten Tasten gedrückt, das
 ist der stärkste Hinweis auf die nächste Aktion. Ältere Aufzeichnungen rechnet die Pipeline beim Laden automatisch
 um (Kopien in `data/cache/`, die Originale bleiben unverändert). Modelle mit Version 1 lehnt das Spiel ab: neu trainieren.
+**Wie der Elite lernt:** In jeder Runde spielt er viele Duelle (Temp-Ordner, nicht `data/`). Jeder seiner Züge bekommt
+ein Gewicht aus dem, was in den nächsten 3 Sekunden passiert: vor einem eigenen Abschuss mehr, vor dem eigenen Tod weniger.
+Ein neues Netz lernt deine Züge und diese gewichteten Züge. Es wird nur übernommen, wenn es auf festen Testpartien
+gegen Soldat und Spiegel mindestens so gut ist und ähnlich oft schießt wie du (0,5- bis 3-fach). Jede Runde landet in
+`models/elite_history.json` und auf der Fortschrittsseite. Wichtige Schalter: `--rounds`, `--matches`, `--bench`, `--workers`.
+
 Ein Neustart des Servers ist nicht nötig: Er lädt die Modelle beim Partiestart und bei „Zurück zur Lobby“ neu,
 dann sind Spiegel und Elite in der Lobby wählbar.
 
@@ -317,7 +324,7 @@ tank-arena/
 │   └── progress.html, progress.js   Fortschrittsseite mit Diagrammen
 ├── ml/                 Python: Lernen und Auswerten (CRISP-DM)
 │   ├── requirements.txt, pytest.ini
-│   ├── tankml/         Bibliothek (Einlesen, Erkunden, Aufbereiten, Modell, Export, Simulation, Evolution, Auswertung)
+│   ├── tankml/         Bibliothek (Einlesen, Erkunden, Aufbereiten, Modell, Export, Simulation, Selbstspiel, Auswertung)
 │   ├── scripts/        generate_bot_data, train_mirror, train_elite, evaluate
 │   ├── notebooks/      01–06 (CRISP-DM) und _build.py
 │   └── tests/          Python-Tests (pytest)
