@@ -79,15 +79,16 @@ test('BotController zählt Abschüsse der letzten 60 s (Bot = eigener Panzer, Me
   let seen;
   const ctrl = new BotController({
     tankId: 2, decideEvery: 6,
-    policyFactory: (getStats) => ({ name: 'x', decide: () => { seen = getStats(); return { action: 0 }; } }),
+    policyFactory: (getStats) => ({ name: 'x', needsStats: true, decide: () => { seen = getStats(); return { action: 0 }; } }),
   });
   game.addController(ctrl);
   game.step(1 / 60);
   const { kill } = require('../../server/game/bullets');
   const [h, b, c] = [1, 2, 3].map((i) => game.tanks.get(i));
-  kill(game, c, h);   // Mensch tötet Bot C
-  kill(game, h, b);   // Bot (dieser) tötet Mensch
-  kill(game, b, c);   // anderer Bot tötet diesen
+  kill(game, c, h);   // Mensch tötet anderen Bot: zählt nicht
+  kill(game, h, b);   // dieser Bot tötet Mensch
+  kill(game, b, c);   // anderer Bot tötet diesen: zählt nicht
+  kill(game, b, h);   // Mensch tötet diesen Bot
   kill(game, c, c);   // Selbsttreffer zählt nicht
   assert.deepStrictEqual(ctrl.getStats(), { botKills: 1, botDeaths: 1, humanKills: 1, humanDeaths: 1 });
   game.time += 61;
@@ -119,4 +120,29 @@ test('Server startet mit defektem Modell; Elite gesperrt; Elite-Bot ohne Modell 
     if (srv) await srv.close();
   }
   assert.ok(warns.some((w) => /Modell/.test(w)));
+});
+
+test('Menschen, die sich gegenseitig abschießen, ändern die Adaptiv-Stufe nicht; Nicht-Adaptiv sammelt nichts', () => {
+  const game = new Game({
+    players: [
+      { id: 1, name: 'H1', colorIndex: 0, team: null, kind: 'human' },
+      { id: 2, name: 'H2', colorIndex: 1, team: null, kind: 'human' },
+      { id: 3, name: 'B', colorIndex: 2, team: null, kind: 'bot', level: 'adaptive' },
+      { id: 4, name: 'S', colorIndex: 3, team: null, kind: 'bot', level: 'soldier' },
+    ],
+    settings: { mode: 'ffa', winType: 'time', kills: 0, minutes: 30 },
+    broadcast() {}, onEnd() {}, rng: mulberry32(1),
+  });
+  const adaptive = createBotController(game, game.tanks.get(3), mulberry32(1));
+  const plain = createBotController(game, game.tanks.get(4), mulberry32(2));
+  game.addController(adaptive);
+  game.addController(plain);
+  game.step(1 / 60);
+  const { kill } = require('../../server/game/bullets');
+  const [h1, h2] = [1, 2].map((i) => game.tanks.get(i));
+  for (let i = 0; i < 6; i++) { kill(game, h2, h1); kill(game, h1, h2); }
+  assert.deepStrictEqual(adaptive.getStats(), zero);
+  assert.strictEqual(adaptive.policy.level, 'soldier');
+  assert.strictEqual(plain.listening, false);
+  assert.strictEqual(plain.kills.length, 0);
 });

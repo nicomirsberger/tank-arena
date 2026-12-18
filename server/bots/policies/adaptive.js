@@ -26,6 +26,7 @@ function createAdaptivePolicy({ build, available, getStats }) {
   };
   return {
     name: 'adaptive',
+    needsStats: true,   // BotController registriert dafür den Kill-Listener
     get level() { return ladder[pos]; },
     decide(view, features, rng) {
       if (view.t >= nextCheck) {
