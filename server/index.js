@@ -84,10 +84,11 @@ function addressScore(name, address) {
 
 /**
  * Erzeugt und startet den Server.
+ * @param {string|null} [opts.recordDir] Ordner für Aufzeichnungen (Standard data/recordings, null = aus)
  * @returns {Promise<{port:number, room:Room, close:Function}>}
  */
-function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null } = {}) {
-  const room = new Room();
+function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, recordDir } = {}) {
+  const room = new Room(recordDir === undefined ? {} : { recordDir });
   // Diagnose: meldet, sobald ein anderes Gerät den Server erreicht
   const seen = new Set();
   const noteClient = (socket) => {
@@ -122,7 +123,7 @@ function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null } =
         port: actualPort,
         room,
         close: () => new Promise((done) => {
-          if (room.game) room.game.stop();
+          room.stopGame();
           for (const ws of wss.clients) ws.terminate();
           wss.close();
           httpServer.close(() => done());

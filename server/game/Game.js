@@ -120,7 +120,7 @@ class Game {
 
   // ------------------------------------------------------------------ Ereignisse & Steuerung
 
-  /** Registriert einen Listener für 'tick', 'kill', 'pick', 'shot', 'spawn', 'end'. */
+  /** Registriert einen Listener für 'tick', 'kill', 'pick', 'shot', 'spawn', 'wave', 'end'. */
   on(name, fn) {
     if (!this.listeners.has(name)) this.listeners.set(name, []);
     this.listeners.get(name).push(fn);

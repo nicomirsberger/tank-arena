@@ -11,6 +11,10 @@ const { BotController } = require('./bots/BotController');
 const { createPolicy, availableLevels } = require('./bots/levels');
 const { getMode } = require('./game/modes');
 const { mulberry32 } = require('./util/rng');
+const { Recorder } = require('./recording/Recorder');
+const path = require('path');
+
+const DEFAULT_RECORD_DIR = path.join(__dirname, '..', 'data', 'recordings');
 
 const OPEN = 1; // WebSocket.OPEN
 
@@ -33,12 +37,14 @@ function shuffle(arr) {
 }
 
 class Room {
-  constructor() {
+  constructor({ recordDir = DEFAULT_RECORD_DIR } = {}) {
+    this.recordDir = recordDir;
+    this.recorder = null;
     this.clients = new Set();   // alle offenen Verbindungen (auch ohne Namen)
     this.players = new Map();   // id -> Spieler (Reihenfolge = Beitrittsreihenfolge)
     this.nextId = 1;
     this.phase = 'lobby';
-    this.settings = { mode: 'ffa', winType: 'kills', kills: 10, minutes: 5 };
+    this.settings = { mode: 'ffa', winType: 'kills', kills: 10, minutes: 5, record: true };
     this.game = null;
     this.lastResult = null;
     this.joinUrl = null;  // z. B. http://192.168.1.23:3000 (setzt index.js)
@@ -81,10 +87,7 @@ class Room {
     if (this.humans().length === 0) {
       // Kein Mensch mehr da: Bots verwerfen, Partie abbrechen, zurück in die Lobby
       for (const b of this.bots()) this.players.delete(b.id);
-      if (this.game) {
-        this.game.stop();
-        this.game = null;
-      }
+      this.stopGame();
       if (this.phase !== 'lobby') this.setPhase('lobby');
     }
     if (this.phase === 'lobby' && this.settings.mode === 'teams') this.balanceTeams();
@@ -262,6 +265,7 @@ class Room {
     if (msg.winType === 'kills' || msg.winType === 'time') s.winType = msg.winType;
     if (C.KILL_OPTIONS.includes(msg.kills)) s.kills = msg.kills;
     if (C.TIME_OPTIONS.includes(msg.minutes)) s.minutes = msg.minutes;
+    if (typeof msg.record === 'boolean') s.record = msg.record;
     if (s.mode !== oldMode) {
       if (s.mode === 'teams') this.shuffleTeams();
       else for (const p of this.players.values()) p.team = null;
@@ -379,12 +383,24 @@ class Room {
       const policy = createPolicy(p.level, { models: this.models, rng: mulberry32((Math.random() * 2 ** 32) >>> 0) });
       this.game.addController(new BotController({ tankId: p.id, policy, decideEvery: C.BOT_DECIDE_EVERY }));
     }
+    if (this.settings.record && this.recordDir) {
+      this.recorder = new Recorder({ dir: this.recordDir, game: this.game, players, settings: { ...this.settings } }).start();
+    }
     this.setPhase('game');
     this.game.start();
   }
 
+  /** Laufende Partie abbrechen (ohne Ergebnis); die Aufzeichnung bleibt als gültiges JSONL bestehen. */
+  stopGame() {
+    if (this.game) this.game.stop();
+    this.game = null;
+    if (this.recorder) this.recorder.stop();
+    this.recorder = null;
+  }
+
   endGame(result) {
     this.game = null;
+    this.recorder = null; // schließt sich selbst über das 'end'-Ereignis des Spiels
     this.lastResult = result;
     this.setPhase('results');
     this.broadcastPlayers(result);

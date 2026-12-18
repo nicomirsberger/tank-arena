@@ -3,6 +3,8 @@
  * Jeder Mensch hat SURVIVAL_LIVES Leben; Bots respawnen nicht. Ist eine Welle besiegt,
  * folgt eine kurze Pause (mit einem Power-up), dann kommt die nächste, stärkere Welle.
  * Zustand liegt in game.sv = { wave, lives: {id: n}, breakUntil, nextBotId }.
+ * Wellen-Bots bekommen Ids oberhalb aller vorhandenen Panzer (mind. 1000), damit sie nie kollidieren.
+ * Beim Wellenende wird zusätzlich das Spielereignis 'wave' ausgelöst (für den Recorder).
  */
 const C = require('../../constants');
 const { placeTank, shuffled } = require('../tanks');
@@ -64,6 +66,7 @@ function updateWaves(game) {
     for (const t of [...game.tanks.values()]) if (isBot(t)) game.deleteTank(t.id);
     sv.breakUntil = game.time + C.SURVIVAL_BREAK;
     game.events.push(['wave', sv.wave + 1, C.SURVIVAL_BREAK]);
+    game.emit('wave', sv.wave + 1, C.SURVIVAL_BREAK);
     spawnPowerup(game);
   } else if (game.time >= sv.breakUntil) {
     spawnWave(game, sv.wave + 1);
@@ -84,7 +87,7 @@ module.exports = {
   minPlayers: 1,
 
   setup(game) {
-    game.sv = { wave: 0, lives: {}, breakUntil: null, nextBotId: BOT_ID_BASE };
+    game.sv = { wave: 0, lives: {}, breakUntil: null, nextBotId: Math.max(BOT_ID_BASE, ...[...game.tanks.keys()].map((id) => id + 1)) };
     game.timeLimit = null;
     game.nextPowerupAt = Infinity; // Power-ups gibt es nur in den Wellenpausen
     for (const t of game.tanks.values()) {

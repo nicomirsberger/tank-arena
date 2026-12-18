@@ -256,6 +256,8 @@
     $('#set-wintype').classList.toggle('hidden', survival);
     $('#set-value').classList.toggle('hidden', survival);
     $('#survival-hint').classList.toggle('hidden', !survival);
+    $('#chk-record').checked = s.record !== false;
+    $('#chk-record').disabled = !host;
     const isKills = s.winType === 'kills';
     $('#value-label').textContent = isKills ? 'Abschüsse bis zum Sieg' : 'Zeitlimit';
     const opts = isKills ? L.killOptions : L.timeOptions;
@@ -324,6 +326,7 @@
     const b = e.target.closest('button');
     if (b && !b.disabled) sendSettings({ winType: b.dataset.v });
   });
+  $('#chk-record').addEventListener('change', (e) => sendSettings({ record: e.target.checked }));
   $('#chips-value').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;

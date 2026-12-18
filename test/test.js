@@ -94,11 +94,12 @@ class Bot {
   }
 }
 
+const RECORD_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tank-rec-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FIRE = C.KEY_FIRE;
 
 async function setup(n, names) {
-  const srv = await createServer({ port: 0, host: '127.0.0.1' });
+  const srv = await createServer({ port: 0, host: '127.0.0.1', recordDir: RECORD_DIR });
   const bots = [];
   for (let i = 0; i < n; i++) {
     const b = new Bot(srv.port, names ? names[i] : 'Bot' + (i + 1));
