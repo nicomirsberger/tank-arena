@@ -106,11 +106,13 @@ class Recorder {
     const g = this.game;
     const t = r3(g.time);
     this.write(this.snapshot(g.time));
+    const prevKeys = this.prevKeys || new Map(); // Tasten je Panzer aus der vorherigen Abtastrunde
+    this.prevKeys = new Map();
     for (const tank of g.tanks.values()) {
       if (!tank.alive || tank.connected === false) continue;
       let feat;
       try {
-        feat = Array.from(extractFeatures(buildView(g, tank.id)), r4); // Float32Array -> normales Array
+        feat = Array.from(extractFeatures(buildView(g, tank.id), prevKeys.get(tank.id) || 0), r4); // -> normales Array
       } catch (err) {
         this.warn(err);
         return;
@@ -119,6 +121,7 @@ class Recorder {
         type: 'sample', t, tank: tank.id, kind: tank.kind, level: tank.level || null, name: tank.name,
         action: bitsToAction(tank.input), keys: tank.input, feat,
       });
+      this.prevKeys.set(tank.id, tank.input);
     }
   }
 

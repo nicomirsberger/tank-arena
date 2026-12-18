@@ -1,12 +1,15 @@
 """Laden der JSONL-Aufzeichnungen des Spiels."""
+import hashlib
 import json
+import os
+import tempfile
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
 
-from .config import RECORDINGS_DIR
+from .config import DEFAULT_CACHE_DIR, FEATURES_VERSION, RECORDINGS_DIR
 
 BASE_COLUMNS = ['match', 't', 'tank', 'name', 'kind', 'level', 'action', 'keys']
 
@@ -56,10 +59,71 @@ def load_recording(path):
     return Recording(path, header, df, snaps, ev, result)
 
 
+def _features_version(path):
+    """Merkmalsversion aus der Kopfzeile (ältere Aufzeichnungen ohne Angabe: 1); None, wenn unlesbar."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            head = json.loads(f.readline())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(head, dict) or head.get('type') != 'header':
+        return None
+    return head.get('featuresVersion', 1)
+
+
+def _cache_dir(directory):
+    """Cache für umgerechnete Kopien: für data/recordings unter data/cache, für andere Ordner im Temp-Ordner."""
+    if os.environ.get('TANKML_CACHE_DIR'):
+        return Path(os.environ['TANKML_CACHE_DIR'])
+    directory = Path(directory).resolve()
+    if directory == Path(RECORDINGS_DIR).resolve():
+        return DEFAULT_CACHE_DIR
+    key = hashlib.sha1(str(directory).encode('utf-8')).hexdigest()[:12]
+    return Path(tempfile.gettempdir()) / 'tankml_cache' / key / f'features-v{FEATURES_VERSION}'
+
+
+def upgrade_paths(files, cache):
+    """Ersetzt Aufzeichnungen mit älterer Merkmalsversion durch neu berechnete Kopien im Cache.
+
+    Das Spiel (Headless-Runner) rechnet die Merkmale aus den gespeicherten Schnappschüssen neu aus.
+    Die Originaldateien bleiben unverändert; eine Kopie wird neu erzeugt, wenn das Original neuer ist.
+    """
+    out, sim = [], None
+    try:
+        for p in files:
+            version = _features_version(p)
+            if version is None or version == FEATURES_VERSION:
+                out.append(p)
+                continue
+            target = cache / p.name
+            if not target.exists() or target.stat().st_mtime_ns < p.stat().st_mtime_ns:
+                if sim is None:
+                    from .sim import Simulator  # erst bei Bedarf: startet einen Node-Prozess
+                    sim = Simulator()
+                    print(f'Ältere Aufzeichnungen werden auf Merkmalsversion {FEATURES_VERSION} umgerechnet '
+                          f'(Kopien in {cache}) ...')
+                cache.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_suffix('.tmp')
+                try:
+                    sim.refeaturize(p, tmp)
+                except RuntimeError as err:
+                    warnings.warn(f'{p.name}: konnte nicht umgerechnet werden ({err}); wird übersprungen.')
+                    tmp.unlink(missing_ok=True)
+                    continue
+                tmp.replace(target)
+            out.append(target)
+    finally:
+        if sim is not None:
+            sim.close()
+    return out
+
+
 def load_all(directory=RECORDINGS_DIR):
     """Lädt alle *.jsonl eines Ordners -> (Liste von Recording, DataFrame aller Samples).
+    Ältere Merkmalsversionen werden automatisch umgerechnet (siehe ``upgrade_paths``).
     Beschädigte Dateien (z. B. ohne Kopfzeile) werden mit Warnung übersprungen."""
     files = sorted(Path(directory).glob('*.jsonl')) if Path(directory).is_dir() else []
+    files = upgrade_paths(files, _cache_dir(directory))
     recs = []
     for p in files:
         try:

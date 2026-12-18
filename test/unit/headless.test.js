@@ -52,7 +52,8 @@ test('ungültiges JSON, unbekannte Befehle, mlp und nicht verfügbare Stufen -> 
   const res = await run([
     '{nope', { cmd: 'dance' },
     { cmd: 'match', seed: 1, seconds: 2, bots: [{ policy: 'mlp', model: {} }] },
-    { cmd: 'match', seed: 1, seconds: 2, bots: [{ policy: 'level', level: 'mirror' }] },
+    // leerer Modellordner: unabhängig davon, ob im Repo schon ein trainiertes models/mirror.json liegt
+    { cmd: 'match', seed: 1, seconds: 2, modelsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'leer-')), bots: [{ policy: 'level', level: 'mirror' }] },
     good,
   ]);
   assert.deepStrictEqual(res.slice(0, 4).map((r) => r.ok), [false, false, false, false]);
@@ -88,6 +89,22 @@ test('record -> refeaturize: gleiche Anzahl Samples, feat im Rahmen der 4-Stelle
   let worst = 0;
   sa.forEach((s, i) => s.feat.forEach((v, j) => { worst = Math.max(worst, Math.abs(v - sb[i].feat[j])); }));
   assert.ok(worst <= 1e-3, `max Abweichung ${worst}`);
+  // prev_*: Tasten desselben Panzers aus der vorherigen Abtastrunde (0, wenn er dort nicht abgetastet wurde)
+  const { FEATURE_NAMES } = require('../../server/bots/features');
+  const { actionToBits } = require('../../server/bots/actions');
+  const C = require('../../server/constants');
+  const idx = ['prev_left', 'prev_right', 'prev_forward', 'prev_back', 'prev_fire'].map((n) => FEATURE_NAMES.indexOf(n));
+  const bitsOf = (k) => [C.KEY_LEFT, C.KEY_RIGHT, C.KEY_UP, C.KEY_DOWN, C.KEY_FIRE].map((m) => ((k & m) ? 1 : 0));
+  const times = [...new Set(sa.map((s) => s.t))];
+  let nonzero = 0;
+  for (const s of sa) {
+    const ti = times.indexOf(s.t);
+    const before = ti > 0 ? sa.find((o) => o.t === times[ti - 1] && o.tank === s.tank) : null;
+    const want = bitsOf(before ? actionToBits(before.action) : 0);
+    assert.deepStrictEqual(idx.map((j) => s.feat[j]), want, `Probe t=${s.t} Panzer ${s.tank}`);
+    if (want.some(Boolean)) nonzero++;
+  }
+  assert.ok(nonzero > 50);
 });
 
 test('hits zählen Kugeltreffer (auch auf Schild), nie Selbsttreffer', () => {

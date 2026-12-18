@@ -11,6 +11,12 @@ OWNER_NAME = 'Nico'
 
 RUNNER_CMD = ['node', str(REPO_ROOT / 'server' / 'headless' / 'runner.js')]
 
+# Muss zu FEATURES_VERSION in server/bots/features.js passen (Test: test_upgrade.py).
+# Ältere Aufzeichnungen werden beim Laden automatisch neu berechnet (siehe tankml.io).
+FEATURES_VERSION = 2
+# Neu berechnete Kopien älterer Aufzeichnungen (data/ ist nicht im Git); Umgebungsvariable TANKML_CACHE_DIR ändert das.
+DEFAULT_CACHE_DIR = REPO_ROOT / 'data' / 'cache' / f'features-v{FEATURES_VERSION}'
+
 ACTION_COUNT = 18
 
 

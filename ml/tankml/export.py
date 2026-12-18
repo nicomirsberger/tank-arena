@@ -4,12 +4,12 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import ACTION_COUNT
+from .config import ACTION_COUNT, FEATURES_VERSION
 
 MISSING_ACTION_BIAS = -30.0
 
 
-def export_mlp(clf, features, mean, std, path, meta=None, features_version=1):
+def export_mlp(clf, features, mean, std, path, meta=None, features_version=FEATURES_VERSION):
     """Schreibt das Modell nach `path` und gibt das Dict zurück."""
     n_layers = len(clf.coefs_)
     layers = []

@@ -76,7 +76,7 @@ test('fehlende, kaputte oder fremde Modelle ergeben null mit deutscher Warnung',
     unknownFeature: write('feat.json', JSON.stringify({ ...bad, features: ['self_x', 'gibt_es_nicht', 'self_y'] })),
     wrongWidth: write('width.json', JSON.stringify({ ...bad, mean: [0, 0] })),
     wrongActions: write('act.json', JSON.stringify({ ...bad, layers: [bad.layers[0], { W: [[1, 1, 1, 1]], b: [0], activation: 'softmax' }] })),
-    wrongFeaturesVersion: write('fv.json', JSON.stringify({ ...bad, featuresVersion: 2 })),
+    wrongFeaturesVersion: write('fv.json', JSON.stringify({ ...bad, featuresVersion: 1 })),
     noFeaturesVersion: write('nofv.json', JSON.stringify({ ...bad, featuresVersion: undefined })),
     nan: write('nan.json', JSON.stringify({ ...bad, layers: [{ ...bad.layers[0], b: [null, 0, 0, 0] }, bad.layers[1]] })),
   };

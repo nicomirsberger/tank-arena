@@ -277,6 +277,11 @@ unberührt bleiben). Mit `--with-bots` mischt `train_mirror.py` Zeilen der **Sol
 aus jeder Partie werden so drei zusätzliche fürs Training. Das Spiel rechnet die Merkmale dafür neu aus; die
 gespiegelten Dateien liegen nur kurz in einem Temp-Ordner, `data/` bleibt unverändert. Validierung und Test
 bestehen weiter nur aus echten Partien. Mit `--no-mirror` schaltest du das ab; in Notebook 04 heißt der Schalter `MIRROR`.
+
+**Zuletzt gedrückte Tasten:** Seit Merkmalsversion 2 sieht das Modell auch, welche Tasten ca. 0,1 s vorher gedrückt
+waren (`prev_left`, `prev_right`, `prev_forward`, `prev_back`, `prev_fire`) – Menschen halten Tasten gedrückt, das
+ist der stärkste Hinweis auf die nächste Aktion. Ältere Aufzeichnungen rechnet die Pipeline beim Laden automatisch
+um (Kopien in `data/cache/`, die Originale bleiben unverändert). Modelle mit Version 1 lehnt das Spiel ab: neu trainieren.
 Ein Neustart des Servers ist nicht nötig: Er lädt die Modelle beim Partiestart und bei „Zurück zur Lobby“ neu,
 dann sind Spiegel und Elite in der Lobby wählbar.
 

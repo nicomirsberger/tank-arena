@@ -202,7 +202,9 @@ fig, ax = plt.subplots(figsize=(8, 4.7))
 plot_position_heatmap(recs, OWNER_NAME, ax)
 plt.show()'''),
         new_markdown_cell('## Verteilung einzelner Merkmale\n\n'
-                          'Jeder Messwert besteht aus vielen Merkmalen (Entfernungen zu Gegnern, 8 Strahlen zu den Wänden, Geschosse, Power-Ups ...); '
+                          'Jeder Messwert besteht aus vielen Merkmalen (Entfernungen zu Gegnern, 8 Strahlen zu den Wänden, Geschosse, Power-Ups ...), '
+                          'dazu die **zuletzt gedrückten Tasten** (`prev_left` … `prev_fire`, ca. 0,1 s vorher): Menschen halten Tasten gedrückt, '
+                          'deshalb sagt die vorige Aktion die nächste am besten voraus (Merkmalsversion 2). '
                           'die genaue Zahl gibt die nächste Zelle aus. '
                           'Zwei Beispiele, getrennt nach Besitzer und Bots: Abstand zum nächsten Gegner und Abstand zur Wand voraus.'),
         new_code_cell('''\
@@ -376,7 +378,8 @@ print(f'Basislinie (immer die häufigste Aktion): {base:.1%} Genauigkeit auf den
                           'der Fehler (Kreuzentropie) sinkt. Der Parameter `max_iter` ist die Zahl der Durchläufe (Epochen) durch die Daten.\n\n'
                           '**Regularisierung (`alpha`):** Ein Strafterm für große Gewichte. Ohne ihn lernt das Netz die wenigen Trainingspartien auswendig '
                           'und rät auf neuen Partien schlechter als „immer vor“. In einer Kreuzvalidierung (jede eigene Partie einmal zurückgehalten) '
-                          'stieg die Genauigkeit von 25 % (alpha = 0,0001) auf 35 % (alpha = 3).'),
+                          'stieg die Genauigkeit von 25 % (alpha = 0,0001) auf 35 % (alpha = 3); mit den zuletzt gedrückten Tasten als Merkmal '
+                          '(`prev_*`) auf über 50 %.'),
         new_code_cell('''\
 from tankml.model import evaluate_classifier, train_mlp
 

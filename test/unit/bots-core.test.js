@@ -135,3 +135,38 @@ test('Merkmale: Zielt-auf-mich, Gegnerschild, eigene Minen, Power-up-Typen aus K
   assert.strictEqual(at('self_mines'), 1);
   assert.strictEqual(FEATURE_NAMES.filter((n) => n.startsWith('powerup_is_')).length, C.POWERUP_TYPES.length);
 });
+
+test('Merkmale: vorherige Tasten (prev_*) aus den Eingabe-Bits, normalisiert wie eine Aktion', () => {
+  const g = makeGame(5);
+  const v = buildView(g, 1);
+  const at = (f, name) => f[FEATURE_NAMES.indexOf(name)];
+  const prevNames = ['prev_left', 'prev_right', 'prev_forward', 'prev_back', 'prev_fire'];
+  assert.deepStrictEqual(FEATURE_NAMES.slice(-5), prevNames);
+  const none = extractFeatures(v);
+  assert.deepStrictEqual(prevNames.map((n) => at(none, n)), [0, 0, 0, 0, 0]);
+  const f = extractFeatures(v, C.KEY_RIGHT | C.KEY_UP | C.KEY_FIRE);
+  assert.deepStrictEqual(prevNames.map((n) => at(f, n)), [0, 1, 1, 0, 1]);
+  // Links+Rechts gleichzeitig heben sich auf (wie bitsToAction); die übrigen Merkmale bleiben gleich
+  const both = extractFeatures(v, C.KEY_LEFT | C.KEY_RIGHT | C.KEY_DOWN);
+  assert.deepStrictEqual(prevNames.map((n) => at(both, n)), [0, 0, 0, 1, 0]);
+  assert.deepStrictEqual([...f].slice(0, -5), [...none].slice(0, -5));
+});
+
+test('BotController: Policy sieht die eigene vorherige Aktion als prev_*-Merkmale', () => {
+  const g = makeGame(3);
+  const seen = [];
+  const actions = [15, 2, 0]; // rechts+vor+Feuer, dann vor, dann nichts
+  let i = 0;
+  const policy = {
+    decide: (view, features) => {
+      seen.push(['prev_left', 'prev_right', 'prev_forward', 'prev_back', 'prev_fire'].map((n) => features[FEATURE_NAMES.indexOf(n)]));
+      return { action: actions[Math.min(i++, actions.length - 1)] };
+    },
+  };
+  g.addController(new BotController({ tankId: 1, policy }));
+  for (let t = 0; t < 18; t++) g.step(1 / 60);
+  assert.ok(seen.length >= 3);
+  assert.deepStrictEqual(seen[0], [0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(seen[1], [0, 1, 1, 0, 1]);
+  assert.deepStrictEqual(seen[2], [0, 0, 1, 0, 0]);
+});

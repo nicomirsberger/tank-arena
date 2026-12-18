@@ -128,6 +128,8 @@ function refeaturize(inPath, outPath) {
   let header = null;
   let game = null;
   let samples = 0;
+  let prevKeys = new Map(); // Tasten je Panzer aus der vorherigen Abtastrunde (wie im Recorder)
+  let curKeys = new Map();
   for (const line of lines) {
     let obj;
     try { obj = JSON.parse(line); } catch (err) { break; } // abgeschnittene letzte Zeile (unterbrochene Partie)
@@ -137,10 +139,15 @@ function refeaturize(inPath, outPath) {
       continue;
     }
     if (!header) throw new Error('recording has no header');
-    if (obj.type === 'snap') game = gameFromSnap(obj, header);
+    if (obj.type === 'snap') {
+      game = gameFromSnap(obj, header);
+      prevKeys = curKeys;
+      curKeys = new Map();
+    }
     if (obj.type === 'sample') {
       if (!game) throw new Error('sample before snap');
-      obj.feat = Array.from(extractFeatures(buildView(game, obj.tank)), r4);
+      obj.feat = Array.from(extractFeatures(buildView(game, obj.tank), prevKeys.get(obj.tank) || 0), r4);
+      curKeys.set(obj.tank, obj.keys || 0);
       samples++;
     }
     out.push(JSON.stringify(obj));

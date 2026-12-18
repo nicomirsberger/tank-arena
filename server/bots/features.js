@@ -3,11 +3,14 @@
  * und FEATURES_VERSION nicht ändern, ohne Modelle neu zu trainieren.
  * Alle Winkel sind relativ zur Blickrichtung des eigenen Panzers (x = vorwärts, y = links/rechts).
  * Kugelgeschwindigkeit: absolute Geschwindigkeit der Kugel, in das Koordinatensystem der eigenen Blickrichtung gedreht.
+ * prev_*: die Tasten der vorherigen Entscheidung bzw. Abtastung (ca. 0,1 s vorher), normalisiert wie eine Aktion.
+ * Version 2: prev_* angehängt (Menschen halten Tasten gedrückt – das ist der stärkste Hinweis auf die nächste Aktion).
  */
 const C = require('../constants');
 const { clamp, normalizeAngle } = require('../game/util');
+const { actionToBits, bitsToAction } = require('./actions');
 
-const FEATURES_VERSION = 1;
+const FEATURES_VERSION = 2;
 const MAX_DIST = 1835;       // Arena-Diagonale (ca.)
 const RAY_RANGE = 400;
 const RAY_COUNT = 8;
@@ -34,6 +37,9 @@ for (let i = 0; i < NEAR_BULLETS; i++) {
 FEATURE_NAMES.push('powerup_cos', 'powerup_sin', 'powerup_dist');
 for (const type of POWERUP_TYPES) FEATURE_NAMES.push(`powerup_is_${type}`);
 FEATURE_NAMES.push('powerup_present');
+const PREV_KEYS = [['prev_left', C.KEY_LEFT], ['prev_right', C.KEY_RIGHT], ['prev_forward', C.KEY_UP],
+  ['prev_back', C.KEY_DOWN], ['prev_fire', C.KEY_FIRE]];
+for (const [name] of PREV_KEYS) FEATURE_NAMES.push(name);
 
 /** Strahl gegen Rechteck (Slab-Methode): Eintrittsabstand t oder Infinity. */
 function rayRect(ox, oy, dx, dy, w) {
@@ -82,7 +88,8 @@ function hasLineOfSight(walls, x1, y1, x2, y2) {
 
 const byDist = (self) => (a, b) => Math.hypot(a.x - self.x, a.y - self.y) - Math.hypot(b.x - self.x, b.y - self.y);
 
-function extractFeatures(view) {
+/** @param {number} [prevBits] Eingabe-Bits der vorherigen Entscheidung/Abtastung (0 = keine) */
+function extractFeatures(view, prevBits = 0) {
   const s = view.self;
   const f = [];
   const cosA = Math.cos(s.angle);
@@ -134,6 +141,9 @@ function extractFeatures(view) {
     for (let i = 0; i < POWERUP_TYPES.length; i++) f.push(0);
     f.push(0);
   }
+
+  const prev = actionToBits(bitsToAction(prevBits || 0));
+  for (const [, mask] of PREV_KEYS) f.push(prev & mask ? 1 : 0);
 
   return Float32Array.from(f);
 }
