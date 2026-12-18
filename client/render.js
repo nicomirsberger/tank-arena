@@ -274,6 +274,7 @@ window.TankGame = window.TankGame || {};
     drawParticles(g, 'text');
 
     for (const tk of rs.tanks) if (tk.alive) drawNameTag(g, tk, now);
+    if (TG.brain) TG.brain.draw(g, rs.tanks, rs.br);
   }
 
   function drawTank(g, tk, time, dt, now) {

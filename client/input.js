@@ -43,6 +43,12 @@ window.TankGame = window.TankGame || {};
   window.addEventListener('keydown', (e) => {
     if (!S.running) return;
     if (e.key === 'Meta') { clearKeys(); return; } // macOS sendet bei gedrückter Cmd-Taste kein keyup
+    if (e.code === 'KeyB' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const el = e.target;
+      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+      if (!typing && !e.repeat && TG.brain) TG.brain.toggle();
+      return;
+    }
     const bit = KEYMAP[e.code];
     if (bit === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();

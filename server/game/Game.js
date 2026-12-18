@@ -65,6 +65,7 @@ class Game {
     this.events = [];
     this.scoresDirty = true;
     this.ended = false;
+    this.brainEnabled = false; // Bot-Gehirn: Zustände enthalten dann `br` (setzt Room)
     this.timer = null;
     this.timeLimit = settings.winType === 'time' ? settings.minutes * 60 : null;
     this.controllers = [];

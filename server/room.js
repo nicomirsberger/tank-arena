@@ -42,6 +42,7 @@ class Room {
     this.recordDir = recordDir;
     this.recorder = null;
     this.clients = new Set();   // alle offenen Verbindungen (auch ohne Namen)
+    this.brainViewers = new Set(); // Verbindungen mit eingeschaltetem Bot-Gehirn (Taste B)
     this.players = new Map();   // id -> Spieler (Reihenfolge = Beitrittsreihenfolge)
     this.nextId = 1;
     this.phase = 'lobby';
@@ -88,6 +89,7 @@ class Room {
 
   disconnect(ws) {
     this.clients.delete(ws);
+    if (this.brainViewers.delete(ws)) this.syncBrain();
     const p = this.players.get(ws.playerId);
     if (!p) return;
     this.players.delete(p.id);
@@ -120,6 +122,11 @@ class Room {
     switch (msg.t) {
       case 'input':
         if (this.game) this.game.setInput(p.id, msg.k | 0);
+        break;
+      case 'brain':
+        if (msg.on === true) this.brainViewers.add(ws);
+        else this.brainViewers.delete(ws);
+        this.syncBrain();
         break;
       case 'color':
         this.changeColor(p, msg.color);
@@ -155,6 +162,11 @@ class Room {
       default:
         break;
     }
+  }
+
+  /** Überträgt den Bot-Gehirn-Schalter auf die laufende Partie (an, solange mindestens ein Zuschauer es will). */
+  syncBrain() {
+    if (this.game) this.game.brainEnabled = this.brainViewers.size > 0;
   }
 
   // ---------------------------------------------------------------- Lobby
@@ -388,6 +400,7 @@ class Room {
       sendState: (buildFor) => this.sendStates(buildFor),
       models: this.models,
     });
+    this.syncBrain();
     for (const p of survival ? [] : this.bots()) {
       this.game.addController(createBotController(this.game, this.game.tanks.get(p.id), mulberry32((Math.random() * 2 ** 32) >>> 0)));
     }

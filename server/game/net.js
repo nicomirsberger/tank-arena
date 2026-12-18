@@ -84,6 +84,16 @@ function stateFor(game, viewerId) {
   if (game.sv) {
     msg.sv = { wave: game.sv.wave, lives: game.sv.lives, nextIn: game.sv.breakUntil === null ? 0 : r1(Math.max(0, game.sv.breakUntil - t)) };
   }
+  if (game.brainEnabled) {
+    // Bot-Gehirn: [Bot-Id, Aktion, Sicherheit (-1 = keine Wahrscheinlichkeiten), Bezeichnung]
+    msg.br = [];
+    for (const c of game.controllers) {
+      if (!c.last || !game.tanks.has(c.tankId)) continue;
+      const { action, probs, label } = c.last;
+      const conf = probs && probs[action] !== undefined ? Math.round(probs[action] * 100) / 100 : -1;
+      msg.br.push([c.tankId, action, conf, label]);
+    }
+  }
   return msg;
 }
 

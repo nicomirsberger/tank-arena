@@ -735,6 +735,32 @@ test('Überleben: 1 Mensch startet ohne Lobby-Bots, Wellen-Bots, sv im Zustand, 
   await teardown(env);
 });
 
+test('Bot-Gehirn: br nur nach {t:brain,on:true}, ein Eintrag je Bot, danach wieder aus', async () => {
+  const env = await setup(1);
+  const [host] = env.bots;
+  host.send({ t: 'addBot', level: 'soldier' });
+  const l = await host.wait((m) => m.t === 'lobby' && m.players.length === 2, 2000, 'Bot in Lobby');
+  const botId = l.players.find((p) => p.kind === 'bot').id;
+  host.send({ t: 'start' });
+  await host.wait((m) => m.t === 'start', 3000, 'start');
+  const s0 = await host.wait((m) => m.t === 's', 2000);
+  assert.strictEqual(s0.br, undefined, 'br ohne Anfrage');
+  host.send({ t: 'brain', on: true });
+  const withBr = await host.wait((m) => m.t === 's' && m.br && m.br.length > 0, 3000, 'br im Zustand');
+  assert.strictEqual(withBr.br.length, 1);
+  const [id, action, conf, label] = withBr.br[0];
+  assert.strictEqual(id, botId);
+  assert.ok(Number.isInteger(action) && action >= 0 && action <= 17, 'Aktion 0..17');
+  assert.ok(conf === -1 || (conf >= 0 && conf <= 1));
+  assert.strictEqual(typeof label, 'string');
+  host.send({ t: 'brain', on: false });
+  await sleep(200);
+  const after = await host.wait((m) => m.t === 's', 2000);
+  assert.strictEqual(after.br, undefined, 'br nach Ausschalten');
+  assert.strictEqual(env.srv.room.game.brainEnabled, false);
+  await teardown(env);
+});
+
 test('Last: 8 Bots fahren und schießen 8 s lang (Tickrate, Updaterate, Paketgröße)', async () => {
   const env = await setup(8);
   await startGame(env, { mode: 'ffa', winType: 'kills', kills: 30 });

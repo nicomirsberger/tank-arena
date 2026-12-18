@@ -170,7 +170,7 @@ window.TankGame = window.TankGame || {};
         bullets.push({ x: e[1], y: e[2], vx: 0, vy: 0, c: e[3] });
       }
     }
-    return { tanks, bullets, powerups: b.u, mines: b.m || [], tl: b.tl };
+    return { tanks, bullets, powerups: b.u, mines: b.m || [], tl: b.tl, br: b.br || null };
   }
 
   TG.net = { INTERP_DELAY, onState, onScores, processEvents, handleEvent, renderState };
