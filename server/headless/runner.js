@@ -13,7 +13,8 @@ const { Game } = require('../game');
 const { mergeRects } = require('../map');
 const { mulberry32 } = require('../util/rng');
 const { BotController } = require('../bots/BotController');
-const { createPolicy } = require('../bots/levels');
+const { createPolicy, loadModels } = require('../bots/levels');
+const { loadModel, createMlpPolicy } = require('../bots/policies/mlp');
 const { Recorder } = require('../recording/Recorder');
 const { buildView } = require('../bots/view');
 const { extractFeatures, FEATURE_NAMES, FEATURES_VERSION } = require('../bots/features');
@@ -30,20 +31,28 @@ function parseMatch(cmd) {
   const seconds = cmd.seconds === undefined ? 120 : cmd.seconds;
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 36000) throw new Error('seconds must be in (0, 36000]');
   if (!Array.isArray(cmd.bots) || cmd.bots.length < 1 || cmd.bots.length > 8) throw new Error('bots must be a list of 1..8 entries');
+  const models = typeof cmd.modelsDir === 'string' ? loadModels(cmd.modelsDir) : loadModels();
   const specs = cmd.bots.map((b, i) => {
     if (!b || typeof b !== 'object') throw new Error(`bot ${i}: invalid entry`);
     const policyKind = b.policy || 'rules';
-    if (policyKind === 'mlp') throw new Error(`bot ${i}: mlp policy not available`);
-    if (policyKind !== 'rules' && policyKind !== 'level') throw new Error(`bot ${i}: unknown policy: ${policyKind}`);
-    const level = b.level || 'soldier';
+    if (!['rules', 'level', 'mlp'].includes(policyKind)) throw new Error(`bot ${i}: unknown policy: ${policyKind}`);
     const rng = mulberry32((Math.imul(seed >>> 0, 2654435761) + i + 1) >>> 0);
-    let policy;
-    try {
-      policy = createPolicy(level, { models: {}, rng });
-    } catch (err) {
-      throw new Error(`bot ${i}: ${err.message}`);
+    if (policyKind === 'mlp') {
+      const model = loadModel(b.model);
+      if (!model) throw new Error(`bot ${i}: invalid mlp model`);
+      return { level: 'mlp', policy: createMlpPolicy(model, { greedy: !!b.greedy, label: 'Modell' }) };
     }
-    return { level, policy };
+    const level = b.level || 'soldier';
+    // Policy erst im Controller bauen, damit Adaptiv an die Kill-Statistik kommt
+    const make = (getStats) => {
+      try {
+        return createPolicy(level, { models, rng, getStats });
+      } catch (err) {
+        throw new Error(`bot ${i}: ${err.message}`);
+      }
+    };
+    make(() => ({ botKills: 0, botDeaths: 0, humanKills: 0, humanDeaths: 0 })); // früh prüfen (-> ok:false)
+    return { level, policyFactory: make };
   });
   return { mode, seed, seconds, specs };
 }
@@ -65,7 +74,7 @@ async function playMatch(cmd, recordFile) {
     players, settings, rng: mulberry32(seed),
     broadcast() {}, sendState() {}, onEnd: (r) => { result = r; },
   });
-  specs.forEach((s, i) => game.addController(new BotController({ tankId: i + 1, policy: s.policy, decideEvery: C.BOT_DECIDE_EVERY })));
+  specs.forEach((s, i) => game.addController(new BotController({ tankId: i + 1, policy: s.policy, policyFactory: s.policyFactory, decideEvery: C.BOT_DECIDE_EVERY })));
 
   const stats = new Map(players.map((p) => [p.id, { shots: 0, hits: 0 }]));
   game.on('shot', (tank) => { const s = stats.get(tank.id); if (s) s.shots++; });

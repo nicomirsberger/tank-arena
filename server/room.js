@@ -7,8 +7,8 @@
  */
 const C = require('./constants');
 const { Game } = require('./game');
-const { BotController } = require('./bots/BotController');
-const { createPolicy, availableLevels } = require('./bots/levels');
+const { availableLevels, loadModels, DEFAULT_MODELS_DIR } = require('./bots/levels');
+const { createBotController } = require('./bots/factory');
 const { getMode } = require('./game/modes');
 const { mulberry32 } = require('./util/rng');
 const { Recorder } = require('./recording/Recorder');
@@ -37,7 +37,8 @@ function shuffle(arr) {
 }
 
 class Room {
-  constructor({ recordDir = DEFAULT_RECORD_DIR } = {}) {
+  constructor({ recordDir = DEFAULT_RECORD_DIR, modelsDir = DEFAULT_MODELS_DIR } = {}) {
+    this.modelsDir = modelsDir;
     this.recordDir = recordDir;
     this.recorder = null;
     this.clients = new Set();   // alle offenen Verbindungen (auch ohne Namen)
@@ -50,7 +51,14 @@ class Room {
     this.joinUrl = null;  // z. B. http://192.168.1.23:3000 (setzt index.js)
     this.joinUrls = [];   // alle möglichen Adressen, beste zuerst
     this.models = {};     // geladene Bot-Modelle (Stufe -> Modell), siehe bots/levels.js
+    this.loadModels();
     this.nextBotNo = 1;
+  }
+
+  /** Liest die Modelle neu ein (beim Serverstart und bei jedem Partiestart). */
+  loadModels() {
+    this.models = loadModels(this.modelsDir);
+    return this.models;
   }
 
   /** Host ist immer der am längsten verbundene Mensch (Bots können nie Host sein). */
@@ -360,6 +368,7 @@ class Room {
 
   startGame(ws) {
     if (this.phase !== 'lobby') return;
+    this.loadModels();
     const mode = getMode(this.settings.mode);
     if (this.players.size < mode.minPlayers || this.humans().length < mode.minHumans) {
       return send(ws, { t: 'error', msg: `Zum Starten werden mindestens ${mode.minPlayers} Spieler benötigt.` });
@@ -380,8 +389,7 @@ class Room {
       models: this.models,
     });
     for (const p of survival ? [] : this.bots()) {
-      const policy = createPolicy(p.level, { models: this.models, rng: mulberry32((Math.random() * 2 ** 32) >>> 0) });
-      this.game.addController(new BotController({ tankId: p.id, policy, decideEvery: C.BOT_DECIDE_EVERY }));
+      this.game.addController(createBotController(this.game, this.game.tanks.get(p.id), mulberry32((Math.random() * 2 ** 32) >>> 0)));
     }
     if (this.settings.record && this.recordDir) {
       this.recorder = new Recorder({ dir: this.recordDir, game: this.game, players, settings: { ...this.settings } }).start();

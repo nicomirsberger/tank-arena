@@ -3,9 +3,17 @@ const C = require('../constants');
 const { BotController } = require('./BotController');
 const { createPolicy } = require('./levels');
 
+/** Eine nicht verfügbare oder defekte Stufe fällt auf Soldat zurück – nie ein Absturz mitten in der Partie. */
 function createBotController(game, tank, rng) {
-  const policy = createPolicy(tank.level, { models: game.models, rng });
-  return new BotController({ tankId: tank.id, policy, decideEvery: C.BOT_DECIDE_EVERY });
+  const policyFactory = (getStats) => {
+    try {
+      return createPolicy(tank.level, { models: game.models, rng, getStats });
+    } catch (err) {
+      console.warn(`Stufe "${tank.level}" nicht verfügbar – Bot spielt als Soldat.`);
+      return createPolicy('soldier', { models: game.models, rng });
+    }
+  };
+  return new BotController({ tankId: tank.id, policyFactory, decideEvery: C.BOT_DECIDE_EVERY });
 }
 
 module.exports = { createBotController };

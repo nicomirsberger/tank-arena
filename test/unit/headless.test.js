@@ -116,3 +116,19 @@ test('Runner: hits ohne Selbsttreffer und höchstens shots', async () => {
   for (const b of r.result.bots) assert.ok(b.hits <= b.shots + 1, JSON.stringify(b));
   assert.ok(r.result.bots.some((b) => b.hits > 0));
 });
+
+test('Runner: mlp-Policy, Modellstufen aus modelsDir und Adaptiv', async () => {
+  const fixtureFile = path.join(__dirname, '../fixtures/mlp_tiny.json');
+  const model = JSON.parse(fs.readFileSync(fixtureFile, 'utf8'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'headless-models-'));
+  fs.copyFileSync(fixtureFile, path.join(dir, 'mirror.json'));
+  fs.copyFileSync(fixtureFile, path.join(dir, 'elite.json'));
+  const mix = (...bots) => ({ cmd: 'match', seed: 3, seconds: 15, modelsDir: dir, bots });
+  const res = await run([
+    { cmd: 'match', seed: 3, seconds: 15, bots: [{ policy: 'mlp', model, greedy: true }, { policy: 'mlp', model }] },
+    mix({ policy: 'level', level: 'mirror' }, { policy: 'level', level: 'elite' }, { policy: 'level', level: 'adaptive' }),
+    { cmd: 'match', seed: 3, seconds: 5, bots: [{ policy: 'level', level: 'adaptive' }, { policy: 'level', level: 'soldier' }] },
+    { cmd: 'match', seed: 3, seconds: 5, bots: [{ policy: 'mlp', model: { format: 'x' } }] },
+  ]);
+  assert.deepStrictEqual(res.slice(0, 4).map((r) => r.ok), [true, true, true, false], JSON.stringify(res));
+});

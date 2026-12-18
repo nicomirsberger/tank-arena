@@ -56,9 +56,9 @@ function duel(seed, soldierId, checkBits) {
   return kills;
 }
 
-test('Stufen: nur Rookie und Soldat verfügbar', () => {
-  assert.deepStrictEqual(availableLevels(), ['rookie', 'soldier']);
-  assert.deepStrictEqual(availableLevels({}), ['rookie', 'soldier']);
+test('Stufen: ohne Modelle nur Rookie, Soldat und Adaptiv', () => {
+  assert.deepStrictEqual(availableLevels(), ['rookie', 'soldier', 'adaptive']);
+  assert.deepStrictEqual(availableLevels({}), ['rookie', 'soldier', 'adaptive']);
   assert.throws(() => createPolicy('elite'), /level not available/);
   assert.strictEqual(createPolicy('soldier').label, 'Regeln');
 });

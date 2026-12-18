@@ -84,11 +84,15 @@ function addressScore(name, address) {
 
 /**
  * Erzeugt und startet den Server.
+ * @param {string} [opts.modelsDir] Ordner mit mirror.json / elite.json (Standard models/)
  * @param {string|null} [opts.recordDir] Ordner für Aufzeichnungen (Standard data/recordings, null = aus)
  * @returns {Promise<{port:number, room:Room, close:Function}>}
  */
-function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, recordDir } = {}) {
-  const room = new Room(recordDir === undefined ? {} : { recordDir });
+function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, recordDir, modelsDir } = {}) {
+  const room = new Room({
+    ...(recordDir === undefined ? {} : { recordDir }),
+    ...(modelsDir === undefined ? {} : { modelsDir }),
+  });
   // Diagnose: meldet, sobald ein anderes Gerät den Server erreicht
   const seen = new Set();
   const noteClient = (socket) => {
@@ -137,7 +141,9 @@ if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const onRemoteClient = (ip) => console.log(`  ✓ Gerät ${ip} hat den Server erreicht.`);
   createServer({ port, onRemoteClient })
-    .then(({ port: p }) => {
+    .then(({ port: p, room }) => {
+      const loaded = Object.keys(room.models);
+      console.log(loaded.length ? `Bot-Modelle geladen: ${loaded.join(', ')}` : 'Keine Bot-Modelle in models/ gefunden (Spiegel und Elite gesperrt).');
       const addrs = lanAddresses();
       console.log('');
       console.log('  ████  TANK ARENA  ████');
