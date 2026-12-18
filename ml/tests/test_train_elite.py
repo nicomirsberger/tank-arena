@@ -103,3 +103,19 @@ def test_train_elite_interrupt_before_first_round_writes_nothing(rec_dir, tmp_pa
     assert mod.main(_args(rec_dir, out)) == 130
     assert not (out / 'elite.json').exists()
     assert 'abgebrochen' in capsys.readouterr().out
+
+
+def test_train_elite_runner_error_saves_best_accepted(rec_dir, tmp_path, monkeypatch, capsys):
+    mod = _load()
+    marker = {'format': 'tank-mlp', 'meta': {'round': 2}}
+    row = {'round': 0, 'vsSoldier': 0.1, 'vsMirror': 0.5, 'kd': 0.2, 'shotsPerMatch': 3, 'accepted': True}
+
+    def fake_improve(start, owner_df, aug_df, pool, owner_spm, on_round=None, **kw):
+        on_round(0, marker, row)
+        raise RuntimeError('Runner abgestürzt')
+
+    monkeypatch.setattr(mod, 'improve', fake_improve)
+    out = tmp_path / 'out'
+    assert mod.main(_args(rec_dir, out)) == 1
+    assert json.loads((out / 'elite.json').read_text()) == marker
+    assert 'Runner abgestürzt' in capsys.readouterr().err

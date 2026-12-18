@@ -23,7 +23,7 @@ from tankml.prepare import check_same_features, select_owner  # noqa: E402
 from tankml.selfplay import improve, owner_shots_per_minute  # noqa: E402
 from tankml.sim import Simulator, SimulatorPool  # noqa: E402
 
-HISTORY_FIELDS = ['round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'accepted']
+HISTORY_FIELDS = ['round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'accepted', 'note']
 
 
 def main(argv=None):
@@ -106,6 +106,8 @@ def main(argv=None):
         (out / f'elite_round_{r}.json').write_text(json.dumps(best), encoding='utf-8')
         label = 'Start (Mirror)' if r == 0 else f'Runde {r}/{args.rounds}'
         verdict = '' if r == 0 else (' – übernommen' if row['accepted'] else ' – verworfen')
+        if row.get('note'):
+            verdict += f' ({row["note"]})'
         print(f'{label}: gegen Soldat {row["vsSoldier"]:.0%}, gegen Spiegel {row["vsMirror"]:.0%}, '
               f'K/D {row["kd"]:.2f}, Schüsse/Partie {row["shotsPerMatch"]:.1f}{verdict}', flush=True)
 
@@ -117,6 +119,9 @@ def main(argv=None):
                               half_life=args.half_life, window=args.window, beta=args.beta, w_max=args.w_max)
     except RuntimeError as err:
         print(f'Fehler: {err}', file=sys.stderr)
+        if 'best' in latest:
+            path = save_elite(latest['best'])
+            print(f'Das beste bisher übernommene Modell wurde trotzdem gespeichert: {path}')
         return 1
     except KeyboardInterrupt:
         if 'best' not in latest:

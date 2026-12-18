@@ -30,6 +30,15 @@ SECONDS = 60
 BENCH = 40
 BENCH_SEED0 = 10_000   # feste Testpartien: Seeds BENCH_SEED0 .. BENCH_SEED0 + games - 1
 SHOTS_BAND = (0.5, 3.0)   # erlaubte Schüsse je Partie relativ zum Besitzer
+SELFPLAY_SEED0 = 1_000_000   # Selbstspiel-Seeds liegen weit über den Testpartien (nie dieselben Partien)
+NO_DATA_NOTE = 'keine verwertbaren Selbstspiel-Daten'
+
+
+def selfplay_seed(seed, round_no, i):
+    """Seed der i-ten Selbstspiel-Partie einer Runde; eindeutig und nie gleich einem Testpartien-Seed."""
+    if not 0 <= i < 1000:
+        raise ValueError('Höchstens 1000 Selbstspiel-Partien je Runde.')
+    return SELFPLAY_SEED0 + seed * 100_000 + round_no * 1000 + i
 
 
 def credit(t, events, half_life=HALF_LIFE, window=WINDOW):
@@ -86,7 +95,7 @@ def play_round(model, mirror, sim, round_no, matches=MATCHES, seconds=SECONDS, s
     learner = {'policy': 'mlp', 'model': model}
     frames, G = [], []
     with tempfile.TemporaryDirectory(prefix='tankml_selfplay_') as tmp:
-        jobs = [{'bots': [learner, opponents[i % len(opponents)]], 'seed': seed * 100000 + round_no * 1000 + i,
+        jobs = [{'bots': [learner, opponents[i % len(opponents)]], 'seed': selfplay_seed(seed, round_no, i),
                  'seconds': seconds, 'out': str(Path(tmp) / f'sp_r{round_no}_{i}.jsonl')} for i in range(matches)]
         for res in sim.map(jobs):
             rec = load_recording(res['file'])
@@ -179,7 +188,7 @@ def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matche
             if rows is not None and len(rows):
                 replay.append(rows)
             if not replay:
-                row = _row(r, cur_stats, False)
+                row = {**_row(r, cur_stats, False), 'note': NO_DATA_NOTE}
             else:
                 ds = build_dataset(owner_df, df_aug=aug, df_weighted=pd.concat(list(replay), ignore_index=True),
                                    weighted_share=self_share, seed=0)

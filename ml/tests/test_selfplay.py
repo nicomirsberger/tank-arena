@@ -127,3 +127,25 @@ def test_improve_rejects_worse_candidate(tiny_mirror, owner_frames, monkeypatch)
         best, hist = sp.improve(tiny_mirror, *owner_frames, pool, owner_spm=10, rounds=1, matches=2,
                                 seconds=10, bench=2)
     assert hist[1]['accepted'] is False and best == tiny_mirror
+
+
+def test_selfplay_seeds_never_hit_benchmark_seeds():
+    import tankml.selfplay as sp
+    from tankml.selfplay import selfplay_seed
+    bench = {sp.BENCH_SEED0 + i for i in range(sp.BENCH)}
+    used = [selfplay_seed(s, r, i) for s in (0, 1, 5) for r in range(1, 21) for i in range(sp.MATCHES)]
+    assert not bench & set(used)
+    assert len(used) == len(set(used))
+    with pytest.raises(ValueError):
+        selfplay_seed(0, 1, 1000)
+
+
+def test_improve_marks_round_without_rows(tiny_mirror, owner_frames, monkeypatch):
+    import tankml.selfplay as sp
+    from tankml.sim import Simulator
+    owner_df, aug_df = owner_frames
+    monkeypatch.setattr(sp, 'play_round', lambda *a, **k: pd.DataFrame())
+    with Simulator() as sim:
+        _, hist = sp.improve(tiny_mirror, owner_df, aug_df, sim, 10.0, rounds=1, matches=2, seconds=5, bench=2)
+    assert hist[1]['accepted'] is False and 'Selbstspiel' in hist[1]['note']
+    assert 'note' not in hist[0]
