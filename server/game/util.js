@@ -21,4 +21,11 @@ function circleRect(x, y, r, w) {
   return dx * dx + dy * dy < r * r;
 }
 
-module.exports = { r1, r3, clamp, normalizeAngle, circleRect };
+/** Anzahl verbundener menschlicher Spieler (Bots zählen nicht). */
+function connectedHumans(game) {
+  let n = 0;
+  for (const t of game.tanks.values()) if (t.connected && t.kind !== 'bot') n++;
+  return n;
+}
+
+module.exports = { connectedHumans, r1, r3, clamp, normalizeAngle, circleRect };

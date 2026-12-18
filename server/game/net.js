@@ -12,7 +12,7 @@ function startMessage(game) {
     mode: game.settings.mode,
     winType: game.settings.winType,
     target: game.settings.winType === 'kills' ? game.settings.kills : game.settings.minutes,
-    players: [...game.tanks.values()].map((t) => ({ id: t.id, name: t.name, colorIndex: t.colorIndex, team: t.team })),
+    players: [...game.tanks.values()].map((t) => ({ id: t.id, name: t.name, colorIndex: t.colorIndex, team: t.team, kind: t.kind })),
     colors: C.COLORS,
     teams: C.TEAMS,
     powerupTypes: C.POWERUP_TYPES,

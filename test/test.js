@@ -585,6 +585,108 @@ test('Verbindungsabbruch: Panzer verschwindet, Punkte bleiben, Ende bei < 2 Spie
   await teardown(env);
 });
 
+test('Bots: Solo-Spiel, Rechte, nicht trainierte Stufe, Lobby-Limit, Ende ohne Menschen', async () => {
+  // 1 Mensch + Soldat: Bot bewegt sich und schießt
+  let env = await setup(1);
+  let [host] = env.bots;
+  const pos = (m, id) => { const p = m.p.find((q) => q[0] === id); return p && [p[1], p[2]]; };
+
+  // Nicht-Host darf keinen Bot hinzufügen, nicht trainierte Stufe wird abgelehnt
+  const guest = new Bot(env.srv.port, 'Gast');
+  await guest.open(); await guest.join(); env.bots.push(guest);
+  guest.send({ t: 'addBot', level: 'rookie' });
+  await sleep(150);
+  assert.strictEqual(env.srv.room.bots().length, 0, 'Nicht-Host hat Bot hinzugefügt');
+  host.send({ t: 'addBot', level: 'mirror' });
+  const err = await host.wait((m) => m.t === 'error', 2000, 'Fehler nicht trainiert');
+  assert.strictEqual(err.msg, 'Diese Stufe ist noch nicht trainiert.');
+  assert.strictEqual(env.srv.room.bots().length, 0);
+  const lv = host.lobby.botLevels;
+  assert.ok(lv.find((l) => l.id === 'soldier').available && !lv.find((l) => l.id === 'mirror').available);
+  await guest.close(); env.bots.pop();
+  await sleep(100);
+
+  host.send({ t: 'addBot', level: 'soldier' });
+  const l = await host.wait((m) => m.t === 'lobby' && m.players.length === 2, 2000, 'Bot in Lobby');
+  const botInfo = l.players.find((p) => p.kind === 'bot');
+  assert.strictEqual(botInfo.level, 'soldier');
+  assert.strictEqual(botInfo.name, 'Bot Soldat 1');
+  host.send({ t: 'botLevel', id: botInfo.id, level: 'rookie' });
+  const l2 = await host.wait((m) => m.t === 'lobby' && m.players.find((p) => p.id === botInfo.id).level === 'rookie');
+  assert.strictEqual(l2.players.find((p) => p.id === botInfo.id).name, 'Bot Rookie 1');
+  host.send({ t: 'botLevel', id: botInfo.id, level: 'soldier' });
+  await host.wait((m) => m.t === 'lobby' && m.players.find((p) => p.id === botInfo.id).level === 'soldier');
+
+  const start = host.wait((m) => m.t === 'start', 3000, 'start');
+  host.send({ t: 'start' });
+  const sm = await start;
+  assert.strictEqual(sm.players.find((p) => p.id === botInfo.id).kind, 'bot');
+  assert.strictEqual(sm.players.find((p) => p.id === host.id).kind, 'human');
+  const first = await host.wait((m) => m.t === 's', 2000);
+  const p0 = pos(first, botInfo.id);
+  const moved = await host.wait((m) => {
+    if (m.t !== 's') return false;
+    const p = pos(m, botInfo.id);
+    return p && Math.hypot(p[0] - p0[0], p[1] - p0[1]) > 5;
+  }, 3000, 'Bot bewegt sich');
+  assert.ok(moved);
+  await host.waitEvent('shot', (e) => e[1] === botInfo.id, 8000);
+  await teardown(env);
+
+  // Lobby-Limit: 7 Menschen + 1 Bot, 9. Mensch ersetzt den Bot; 8 Menschen: kein Bot
+  env = await setup(7);
+  host = env.bots[0];
+  host.send({ t: 'addBot', level: 'rookie' });
+  await host.wait((m) => m.t === 'lobby' && m.players.length === 8, 2000, 'Bot als 8. Spieler');
+  const eighth = new Bot(env.srv.port, 'Acht');
+  await eighth.open(); env.bots.push(eighth);
+  assert.strictEqual((await eighth.join()).t, 'joined', 'Mensch ersetzt Bot');
+  await host.find((m) => m.t === 'lobby' && m.players.length === 8 && m.players.every((p) => p.kind === 'human'), 0, 2000);
+  assert.strictEqual(env.srv.room.bots().length, 0);
+  host.send({ t: 'addBot', level: 'rookie' });
+  await sleep(200);
+  assert.strictEqual(env.srv.room.players.size, 8, 'Bot bei voller Lobby abgelehnt');
+  assert.strictEqual(env.srv.room.bots().length, 0);
+  await teardown(env);
+
+  // Teams: 1 Mensch + 3 Bots startet, Teams gleich groß
+  env = await setup(1);
+  host = env.bots[0];
+  host.send({ t: 'settings', mode: 'teams', winType: 'kills', kills: 10, minutes: 3 });
+  await host.wait((m) => m.t === 'lobby' && m.settings.mode === 'teams');
+  for (let i = 0; i < 3; i++) host.send({ t: 'addBot', level: 'rookie' });
+  const lt = await host.wait((m) => m.t === 'lobby' && m.players.length === 4, 2000);
+  assert.strictEqual(lt.players.filter((p) => p.team === 0).length, 2);
+  assert.strictEqual(lt.players.filter((p) => p.team === 1).length, 2);
+  const st = host.wait((m) => m.t === 'start', 3000);
+  host.send({ t: 'start' });
+  await st;
+  await teardown(env);
+
+  // 1 Mensch + 2 Bots: Mensch geht -> Partie endet sofort
+  env = await setup(1);
+  host = env.bots[0];
+  host.send({ t: 'addBot', level: 'rookie' });
+  host.send({ t: 'addBot', level: 'soldier' });
+  await host.wait((m) => m.t === 'lobby' && m.players.length === 3, 2000);
+  const st2 = host.wait((m) => m.t === 'start', 3000);
+  host.send({ t: 'start' });
+  await st2;
+  await host.wait((m) => m.t === 's', 2000);
+  const watcher = new Bot(env.srv.port, 'Zuschauer');
+  await watcher.open(); env.bots.push(watcher);
+  await watcher.find((m) => m.t === 'hello');
+  await host.close();
+  await watcher.wait((m) => m.t === 'phase' && m.phase === 'lobby', 1000, 'Phase Lobby');
+  const after = watcher.msgs.length;
+  await sleep(500);
+  assert.ok(!watcher.msgs.slice(after).some((m) => m.t === 's'), 'Zustand nach Abgang des Menschen');
+  assert.strictEqual(env.srv.room.game, null);
+  assert.strictEqual(env.srv.room.bots().length, 0, 'Bots nach Abgang verworfen');
+  env.bots.shift();
+  await teardown(env);
+});
+
 test('Last: 8 Bots fahren und schießen 8 s lang (Tickrate, Updaterate, Paketgröße)', async () => {
   const env = await setup(8);
   await startGame(env, { mode: 'ffa', winType: 'kills', kills: 30 });

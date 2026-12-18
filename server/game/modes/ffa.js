@@ -1,6 +1,7 @@
 /** Modus "Jeder gegen jeden". */
 const { shuffled, placeTank } = require('../tanks');
 const { checkKillWin } = require('../scoring');
+const { connectedHumans } = require('../util');
 
 module.exports = {
   name: 'ffa',
@@ -44,7 +45,8 @@ module.exports = {
 
   onPlayerLeft(game) {
     const active = [...game.tanks.values()].filter((x) => x.connected);
-    return active.length < 2 ? 'players' : null;
+    // Ohne Menschen läuft die Partie nicht weiter (Bots halten den Server nicht beschäftigt)
+    return active.length < 2 || connectedHumans(game) === 0 ? 'players' : null;
   },
 
   decorateResult() {},

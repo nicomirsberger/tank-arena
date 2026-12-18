@@ -457,7 +457,9 @@ window.TankGame = window.TankGame || {};
       tw = g.measureText(info.name).width;
       S.tagCache.set(tk.id, tw);
     }
-    const w = tw + 26;
+    const isBot = info.kind === 'bot';
+    const botW = isBot ? 28 : 0;
+    const w = tw + 26 + botW;
     const h = 20;
     const x = tk.x - w / 2;
     const y = tk.y - 48;
@@ -477,6 +479,13 @@ window.TankGame = window.TankGame || {};
     g.textAlign = 'left';
     g.textBaseline = 'middle';
     g.fillText(info.name, x + 19, y + h / 2 + 0.5);
+    if (isBot) {
+      g.font = '700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      g.fillStyle = '#c4b5fd';
+      g.textAlign = 'right';
+      g.fillText('BOT', x + w - 8, y + h / 2 + 0.5);
+      g.textAlign = 'left';
+    }
   }
 
   function drawPowerup(g, u, time, now) {

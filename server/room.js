@@ -7,6 +7,10 @@
  */
 const C = require('./constants');
 const { Game } = require('./game');
+const { BotController } = require('./bots/BotController');
+const { createPolicy, availableLevels } = require('./bots/levels');
+const { getMode } = require('./game/modes');
+const { mulberry32 } = require('./util/rng');
 
 const OPEN = 1; // WebSocket.OPEN
 
@@ -39,12 +43,22 @@ class Room {
     this.lastResult = null;
     this.joinUrl = null;  // z. B. http://192.168.1.23:3000 (setzt index.js)
     this.joinUrls = [];   // alle möglichen Adressen, beste zuerst
+    this.models = {};     // geladene Bot-Modelle (Stufe -> Modell), siehe bots/levels.js
+    this.nextBotNo = 1;
   }
 
-  /** Host ist immer der am längsten verbundene Spieler. */
+  /** Host ist immer der am längsten verbundene Mensch (Bots können nie Host sein). */
   get hostId() {
-    const first = this.players.keys().next();
-    return first.done ? null : first.value;
+    for (const p of this.players.values()) if (p.kind === 'human') return p.id;
+    return null;
+  }
+
+  humans() {
+    return [...this.players.values()].filter((p) => p.kind === 'human');
+  }
+
+  bots() {
+    return [...this.players.values()].filter((p) => p.kind === 'bot');
   }
 
   // ---------------------------------------------------------------- Verbindungen
@@ -63,16 +77,16 @@ class Room {
     const p = this.players.get(ws.playerId);
     if (!p) return;
     this.players.delete(p.id);
-    if (this.game) {
-      this.game.removePlayer(p.id);
-      // Niemand mehr da: Partie abbrechen
-      if (this.players.size === 0 && this.game) {
+    if (this.game) this.game.removePlayer(p.id); // beendet die Partie, wenn kein Mensch mehr übrig ist
+    if (this.humans().length === 0) {
+      // Kein Mensch mehr da: Bots verwerfen, Partie abbrechen, zurück in die Lobby
+      for (const b of this.bots()) this.players.delete(b.id);
+      if (this.game) {
         this.game.stop();
         this.game = null;
-        this.setPhase('lobby');
       }
+      if (this.phase !== 'lobby') this.setPhase('lobby');
     }
-    if (this.players.size === 0 && this.phase === 'results') this.setPhase('lobby');
     if (this.phase === 'lobby' && this.settings.mode === 'teams') this.balanceTeams();
     this.broadcastLobby();
   }
@@ -101,6 +115,15 @@ class Room {
         break;
       case 'settings':
         if (isHost && this.phase === 'lobby') this.changeSettings(msg);
+        break;
+      case 'addBot':
+        if (isHost && this.phase === 'lobby') this.addBot(ws, msg.level);
+        break;
+      case 'removeBot':
+        if (isHost && this.phase === 'lobby') this.removeBot(msg.id);
+        break;
+      case 'botLevel':
+        if (isHost && this.phase === 'lobby') this.setBotLevel(ws, msg.id, msg.level);
         break;
       case 'shuffle':
         if (isHost && this.phase === 'lobby' && this.settings.mode === 'teams') {
@@ -133,7 +156,12 @@ class Room {
     const name = sanitizeName(rawName);
     if (!name) return send(ws, { t: 'joinError', msg: 'Bitte gib einen Namen ein.' });
     if (this.players.size >= C.MAX_PLAYERS) {
-      return send(ws, { t: 'joinError', msg: 'Die Lobby ist voll (maximal 8 Spieler).' });
+      // Bots machen Platz für Menschen: der zuletzt hinzugefügte Bot geht
+      const bots = this.bots();
+      if (bots.length === 0) {
+        return send(ws, { t: 'joinError', msg: 'Die Lobby ist voll (maximal 8 Spieler).' });
+      }
+      this.players.delete(bots[bots.length - 1].id);
     }
     const lower = name.toLocaleLowerCase('de');
     for (const other of this.players.values()) {
@@ -141,15 +169,72 @@ class Room {
         return send(ws, { t: 'joinError', msg: 'Dieser Name ist schon vergeben.' });
       }
     }
-    const used = new Set([...this.players.values()].map((o) => o.colorIndex));
-    let colorIndex = 0;
-    while (used.has(colorIndex)) colorIndex++;
+    const colorIndex = this.freeColor();
 
-    const player = { id: this.nextId++, name, colorIndex, team: null, ws };
+    const player = { id: this.nextId++, name, colorIndex, team: null, kind: 'human', ws };
     this.players.set(player.id, player);
     ws.playerId = player.id;
     if (this.settings.mode === 'teams') this.balanceTeams();
     send(ws, { t: 'joined', id: player.id, name });
+    this.broadcastLobby();
+  }
+
+  freeColor() {
+    const used = new Set([...this.players.values()].map((o) => o.colorIndex));
+    let colorIndex = 0;
+    while (used.has(colorIndex)) colorIndex++;
+    return colorIndex;
+  }
+
+  botName(level, no) {
+    return `Bot ${C.BOT_LEVEL_LABELS[level]} ${no}`;
+  }
+
+  nameTaken(name, except = null) {
+    const lower = name.toLocaleLowerCase('de');
+    for (const o of this.players.values()) {
+      if (o !== except && o.name.toLocaleLowerCase('de') === lower) return true;
+    }
+    return false;
+  }
+
+  /** Prüft die Stufe; sendet sonst eine Fehlermeldung an den Host. */
+  validLevel(ws, level) {
+    if (typeof level === 'string' && availableLevels(this.models).includes(level)) return true;
+    send(ws, { t: 'error', msg: 'Diese Stufe ist noch nicht trainiert.' });
+    return false;
+  }
+
+  addBot(ws, level) {
+    if (!this.validLevel(ws, level)) return;
+    if (this.players.size >= C.MAX_PLAYERS) {
+      return send(ws, { t: 'error', msg: 'Die Lobby ist voll (maximal 8 Spieler).' });
+    }
+    const no = this.nextBotNo++;
+    const bot = {
+      id: this.nextId++, name: this.botName(level, no), botNo: no, colorIndex: this.freeColor(),
+      team: null, kind: 'bot', level, ws: null,
+    };
+    while (this.nameTaken(bot.name)) bot.name = this.botName(level, bot.botNo = this.nextBotNo++);
+    this.players.set(bot.id, bot);
+    if (this.settings.mode === 'teams') this.balanceTeams();
+    this.broadcastLobby();
+  }
+
+  removeBot(id) {
+    const b = this.players.get(id);
+    if (!b || b.kind !== 'bot') return;
+    this.players.delete(id);
+    if (this.settings.mode === 'teams') this.balanceTeams();
+    this.broadcastLobby();
+  }
+
+  setBotLevel(ws, id, level) {
+    const b = this.players.get(id);
+    if (!b || b.kind !== 'bot' || !this.validLevel(ws, level)) return;
+    b.level = level;
+    const name = this.botName(level, b.botNo);
+    if (!this.nameTaken(name, b)) b.name = name;
     this.broadcastLobby();
   }
 
@@ -216,7 +301,11 @@ class Room {
       phase: this.phase,
       hostId: this.hostId,
       settings: { ...this.settings },
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, colorIndex: p.colorIndex, team: p.team })),
+      players: [...this.players.values()].map((p) => ({
+        id: p.id, name: p.name, colorIndex: p.colorIndex, team: p.team, kind: p.kind, level: p.level || null,
+      })),
+      botLevels: C.BOT_LEVELS.map((id) => ({ id, label: C.BOT_LEVEL_LABELS[id], available: availableLevels(this.models).includes(id) })),
+      minPlayers: getMode(this.settings.mode).minPlayers,
       colors: C.COLORS,
       teams: C.TEAMS,
       killOptions: C.KILL_OPTIONS,
@@ -235,6 +324,7 @@ class Room {
   broadcastPlayers(obj, isState = false) {
     const data = JSON.stringify(obj);
     for (const p of this.players.values()) {
+      if (!p.ws) continue; // Bots haben keine Verbindung
       // Zustands-Updates bei vollem Sendepuffer überspringen (langsames WLAN)
       if (isState && p.ws.bufferedAmount > 256 * 1024) continue;
       send(p.ws, data);
@@ -252,13 +342,14 @@ class Room {
 
   startGame(ws) {
     if (this.phase !== 'lobby') return;
-    const min = this.settings.mode === 'teams' ? 4 : 2;
-    if (this.players.size < min) {
-      return send(ws, { t: 'error', msg: `Zum Starten werden mindestens ${min} Spieler benötigt.` });
+    const mode = getMode(this.settings.mode);
+    if (this.players.size < mode.minPlayers || this.humans().length < mode.minHumans) {
+      return send(ws, { t: 'error', msg: `Zum Starten werden mindestens ${mode.minPlayers} Spieler benötigt.` });
     }
     if (this.settings.mode === 'teams') this.balanceTeams();
     const players = [...this.players.values()].map((p) => ({
       id: p.id, name: p.name, colorIndex: p.colorIndex, team: this.settings.mode === 'teams' ? p.team : null,
+      kind: p.kind, level: p.level,
     }));
     this.game = new Game({
       players,
@@ -266,6 +357,10 @@ class Room {
       broadcast: (msg, isState) => this.broadcastPlayers(msg, isState),
       onEnd: (result) => this.endGame(result),
     });
+    for (const p of this.bots()) {
+      const policy = createPolicy(p.level, { models: this.models, rng: mulberry32((Math.random() * 2 ** 32) >>> 0) });
+      this.game.addController(new BotController({ tankId: p.id, policy, decideEvery: C.BOT_DECIDE_EVERY }));
+    }
     this.setPhase('game');
     this.game.start();
   }

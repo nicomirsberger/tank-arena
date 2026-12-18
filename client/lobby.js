@@ -211,10 +211,28 @@
       }
       if (p.id === L.hostId) badges.push('<span class="badge host">Host</span>');
       if (p.id === state.myId) badges.push('<span class="badge you">Du</span>');
-      html += `<li class="${p.id === state.myId ? 'me' : ''}"><span class="dot" style="--c:${c}"></span><span class="name">${escapeHtml(p.name)}</span>${badges.join('')}</li>`;
+      let controls = '';
+      if (p.kind === 'bot') {
+        badges.push('<span class="badge bot">Bot</span>');
+        if (host) {
+          controls = `<select class="bot-select" data-bot="${p.id}" aria-label="Stufe von ${escapeHtml(p.name)}">${botOptions(L, p.level)}</select>` +
+            `<button type="button" class="btn ghost small bot-remove" data-remove="${p.id}" title="Bot entfernen" aria-label="Bot ${escapeHtml(p.name)} entfernen">✕</button>`;
+        }
+      }
+      html += `<li class="${p.id === state.myId ? 'me' : ''}"><span class="dot" style="--c:${c}"></span><span class="name">${escapeHtml(p.name)}</span>${badges.join('')}${controls}</li>`;
     }
-    if (L.players.length < 2) html += '<li class="empty-slot">Warte auf weitere Spieler …</li>';
+    if (L.players.length < 2) html += '<li class="empty-slot">Warte auf weitere Spieler oder füge einen Bot hinzu …</li>';
     $('#player-list').innerHTML = html;
+
+    // Bot hinzufügen (nur Host)
+    const botBox = $('#bot-add');
+    botBox.classList.toggle('hidden', !host);
+    if (host) {
+      const sel = $('#bot-level');
+      const keep = sel.value;
+      sel.innerHTML = botOptions(L, keep || 'rookie');
+      $('#btn-add-bot').disabled = L.players.length >= L.maxPlayers;
+    }
 
     // Farbpalette
     const me = L.players.find((p) => p.id === state.myId);
@@ -257,18 +275,23 @@
     }
 
     // Start-Button
-    const min = s.mode === 'teams' ? 4 : 2;
+    const min = L.minPlayers;
     const enough = L.players.length >= min;
     const btn = $('#btn-start');
     btn.disabled = !host || !enough;
     btn.classList.toggle('hidden', !host);
     let hint = '';
-    if (!enough) hint = s.mode === 'teams' ? `Für 2 Teams werden mindestens 4 Spieler benötigt (${L.players.length}/4).` : 'Mindestens 2 Spieler werden benötigt.';
+    if (!enough) hint = s.mode === 'teams' ? `Für 2 Teams werden mindestens 4 Spieler benötigt (${L.players.length}/4) – Bots zählen mit.` : 'Mindestens 2 Spieler werden benötigt – füge einen Bot hinzu.';
     else if (!host) {
       const h = L.players.find((p) => p.id === L.hostId);
       hint = `Warte, bis ${h ? h.name : 'der Host'} das Spiel startet …`;
     } else hint = 'Alle bereit? Dann los!';
     $('#start-hint').textContent = hint;
+  }
+
+  function botOptions(L, selected) {
+    return L.botLevels.map((l) =>
+      `<option value="${l.id}" ${l.id === selected ? 'selected' : ''} ${l.available ? '' : 'disabled title="Noch nicht trainiert"'}>${escapeHtml(l.label)}${l.available ? '' : ' (nicht trainiert)'}</option>`).join('');
   }
 
   function setSegment(sel, value, enabled) {
@@ -301,6 +324,15 @@
     if (!b || b.disabled) return;
     const v = Number(b.dataset.v);
     sendSettings(state.lobby.settings.winType === 'kills' ? { kills: v } : { minutes: v });
+  });
+  $('#btn-add-bot').addEventListener('click', () => send({ t: 'addBot', level: $('#bot-level').value }));
+  $('#player-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-remove]');
+    if (b) send({ t: 'removeBot', id: Number(b.dataset.remove) });
+  });
+  $('#player-list').addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-bot]');
+    if (sel) send({ t: 'botLevel', id: Number(sel.dataset.bot), level: sel.value });
   });
   $('#btn-shuffle').addEventListener('click', () => send({ t: 'shuffle' }));
   $('#btn-start').addEventListener('click', () => send({ t: 'start' }));
