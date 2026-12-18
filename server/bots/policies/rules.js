@@ -31,9 +31,11 @@ function createRulesPolicy({ reactionMs, aimNoise, fireMaxError, bounceShots, do
   function delayedView(latest) {
     buffer.push(latest);
     if (buffer.length > BUFFER_SIZE) buffer.shift();
-    const cutoff = latest.t - reactionMs / 1000 + 1e-9;
-    for (let i = buffer.length - 1; i >= 0; i--) if (buffer[i].t <= cutoff) return buffer[i];
-    return buffer[0];
+    // Sicht, deren Alter der Reaktionszeit am nächsten kommt
+    const want = reactionMs / 1000;
+    let best = buffer[buffer.length - 1];
+    for (const v of buffer) if (Math.abs(latest.t - v.t - want) < Math.abs(latest.t - best.t - want) - 1e-9) best = v;
+    return best;
   }
 
   function enemyVelocity(e, t) {
