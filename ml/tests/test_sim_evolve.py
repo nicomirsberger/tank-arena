@@ -173,3 +173,12 @@ def test_train_elite_interrupt_before_first_generation_writes_nothing(tmp_path, 
                      '--workers', '1']) == 130
     assert not (tmp_path / 'elite.json').exists()
     assert 'abgebrochen' in capsys.readouterr().out
+
+
+def test_pool_runs_record_jobs(tmp_path):
+    from pathlib import Path
+    jobs = [{'bots': [ROOKIE, ROOKIE], 'seed': s, 'seconds': 5, 'out': str(tmp_path / f'{s}.jsonl')} for s in (1, 2, 3)]
+    with SimulatorPool(2) as pool:
+        res = pool.map(jobs)
+    assert [r['file'] for r in res] == [j['out'] for j in jobs]
+    assert all(Path(j['out']).is_file() for j in jobs)

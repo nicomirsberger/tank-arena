@@ -12,7 +12,7 @@ IDLE_KEEP_SECONDS = 0.5  # ... auf die ersten 0,5 s
 SAMPLE_DT = 0.1          # Abstand zweier Messzeilen (alle 6 Ticks bei 60 Ticks/s)
 
 
-META_COLUMNS = BASE_COLUMNS + ['variant']   # variant: Spiegelung (nur bei gespiegelten Zeilen, siehe augment)
+META_COLUMNS = BASE_COLUMNS + ['variant', 'weight']   # variant: Spiegelung (augment); weight: Zeilengewicht (selfplay)
 
 
 def feature_columns(df):
@@ -158,12 +158,14 @@ class Dataset:
 
 
 def build_dataset(df_owner, df_bots=None, bot_weight=0.3, test=0.2, val=0.1, seed=0, balance=False,
-                  df_aug=None, aug_weight=1.0):
+                  df_aug=None, aug_weight=1.0, df_weighted=None, weighted_share=None):
     """Bereinigt, splittet nach Partie und skaliert.
 
     Bot-Daten (optional) nur im Training, mit kleinerem Gewicht. Gespiegelte Zeilen des Besitzers
     (``df_aug``, siehe ``tankml.augment``) werden nur für Partien aufgenommen, die im Training liegen –
-    Validierung und Test bleiben echte, ungespiegelte Daten.
+    Validierung und Test bleiben echte, ungespiegelte Daten. ``df_weighted`` (Spalte ``weight``, z. B. Selbstspiel
+    des Elite) kommt ebenfalls nur ins Training; mit ``weighted_share`` (0 < Anteil < 1) werden diese Gewichte so
+    skaliert, dass sie diesen Anteil am gesamten Trainingsgewicht haben.
     """
     owner = clean(df_owner)
     if owner.empty:
@@ -180,6 +182,16 @@ def build_dataset(df_owner, df_bots=None, bot_weight=0.3, test=0.2, val=0.1, see
         bots = bots[~bots['match'].isin(owner['match'].unique())]
         train = pd.concat([train, bots], ignore_index=True)
         w = np.concatenate([w, np.full(len(bots), float(bot_weight))])
+    if df_weighted is not None and len(df_weighted):
+        extra = clean(df_weighted)
+        extra = extra[~extra['match'].isin(owner['match'].unique())]
+        we = extra['weight'].to_numpy(dtype=float)
+        if weighted_share is not None and len(we) and we.sum() > 0:
+            if not 0 < weighted_share < 1:
+                raise ValueError('weighted_share muss zwischen 0 und 1 liegen.')
+            we = we * (weighted_share / (1 - weighted_share) * w.sum() / we.sum())
+        train = pd.concat([train, extra], ignore_index=True)
+        w = np.concatenate([w, we])
     n_classes = train['action'].nunique()
     if n_classes < MIN_ACTION_CLASSES:
         raise ValueError(f'Im Training kommen nur {n_classes} verschiedene Aktionen vor; für das Modell werden '

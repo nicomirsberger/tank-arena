@@ -57,8 +57,9 @@ class Simulator:
         return self._send({'cmd': 'refeaturize', 'in': str(inp), 'out': str(out)})['samples']
 
     def map(self, jobs):
-        """Jobs (Dicts mit bots, seed, optional seconds/mode) nacheinander ausführen."""
-        return [self.match(**job) for job in jobs]
+        """Jobs (Dicts mit bots, seed, optional seconds/mode) nacheinander ausführen.
+        Ein Job mit ``out`` wird aufgezeichnet (``record``), sonst nur gespielt (``match``)."""
+        return [self.record(**job) if 'out' in job else self.match(**job) for job in jobs]
 
     def close(self):
         if self._proc.poll() is None:

@@ -6,7 +6,14 @@ Daraus wird ein Gewicht: Züge vor einem Abschuss zählen mehr, Züge vor dem ei
 lernt die Züge des Besitzers (Gewicht 1) und diese gewichteten Züge. Es wird nur übernommen, wenn es auf festen
 Testpartien mindestens so gut ist wie das bisherige.
 """
+import tempfile
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
+
+from .io import load_recording
+from .prepare import clean
 
 HALF_LIFE = 1.0     # s: nach dieser Zeit zählt ein Ereignis nur noch halb
 WINDOW = 3.0        # s: spätere Ereignisse zählen gar nicht
@@ -55,3 +62,39 @@ def round_weights(G, beta=BETA, w_max=W_MAX):
         return G.copy()
     A = G - G.mean()
     return np.clip(np.exp(np.minimum(A / beta, np.log(w_max) + 1)), 0.0, w_max)
+
+
+def opponent_pool(mirror, elite):
+    """Gegner im Wechsel: Rookie, Soldat, Mirror, letzter übernommener Elite (alle wie im Spiel, nicht greedy)."""
+    return [{'policy': 'rules', 'level': 'rookie'}, {'policy': 'rules', 'level': 'soldier'},
+            {'policy': 'mlp', 'model': mirror}, {'policy': 'mlp', 'model': elite}]
+
+
+def play_round(model, mirror, sim, round_no, matches=MATCHES, seconds=SECONDS, seed=0,
+               half_life=HALF_LIFE, window=WINDOW, beta=BETA, w_max=W_MAX):
+    """Selbstspiel einer Runde -> Zeilen des Lernenden mit Spalte ``weight`` (leer, wenn nichts Brauchbares).
+
+    Die Partien werden in einem Temp-Ordner aufgezeichnet (nie in data/). Partie-IDs: ``sp_r<Runde>_<i>``.
+    Die Zeilen sind noch nicht ausgerichtet (``clean`` macht das später); ``weight`` gehört zur Aktion der Zeile.
+    """
+    opponents = opponent_pool(mirror, model)
+    learner = {'policy': 'mlp', 'model': model}
+    frames, G = [], []
+    with tempfile.TemporaryDirectory(prefix='tankml_selfplay_') as tmp:
+        jobs = [{'bots': [learner, opponents[i % len(opponents)]], 'seed': seed * 100000 + round_no * 1000 + i,
+                 'seconds': seconds, 'out': str(Path(tmp) / f'sp_r{round_no}_{i}.jsonl')} for i in range(matches)]
+        for res in sim.map(jobs):
+            rec = load_recording(res['file'])
+            tank = res['result']['bots'][0]['id']
+            rows = rec.samples[rec.samples['tank'] == tank]
+            if rows.empty:
+                continue
+            G.append(credit(rows['t'].to_numpy(), learner_events(rec.events, tank), half_life, window))
+            frames.append(rows)
+    if not frames:
+        return pd.DataFrame()
+    out = pd.concat(frames, ignore_index=True)
+    if clean(out).empty:
+        return pd.DataFrame()
+    out['weight'] = round_weights(np.concatenate(G), beta, w_max)
+    return out

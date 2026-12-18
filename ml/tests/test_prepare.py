@@ -119,3 +119,26 @@ def test_clean_removes_shot_leak(df):
     fire = clean(df)
     fire = fire[fire['action'] % 2 == 1]
     assert len(fire) and fire['self_cooldown_ready'].mean() > 0.5
+
+
+def test_build_dataset_weighted_rows_train_only_with_share(df):
+    extra = df.copy()
+    extra['match'] = 'sp_' + extra['match']
+    extra['weight'] = 2.0
+    ds = build_dataset(df, seed=0, df_weighted=extra, weighted_share=0.5)
+    plain = build_dataset(df, seed=0)
+    assert len(ds.y_val) == len(plain.y_val) and len(ds.y_test) == len(plain.y_test)
+    n_extra = len(ds.y_train) - len(plain.y_train)
+    assert n_extra > 0
+    assert ds.w_train[-n_extra:].sum() == pytest.approx(0.5 * ds.w_train.sum())
+    assert 'weight' not in ds.features
+
+
+def test_build_dataset_weighted_rows_keep_relative_weights(df):
+    extra = df.copy()
+    extra['match'] = 'sp_' + extra['match']
+    extra['weight'] = np.where(np.arange(len(extra)) % 2 == 0, 1.0, 3.0)
+    ds = build_dataset(df, seed=0, df_weighted=extra)           # ohne Anteil: Gewichte unverändert
+    plain = build_dataset(df, seed=0)
+    tail = ds.w_train[len(plain.y_train):]
+    assert set(np.round(tail, 6)) <= {1.0, 3.0}
