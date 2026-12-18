@@ -51,6 +51,11 @@ module.exports = {
   KEY_DOWN: 8,
   KEY_FIRE: 16,
 
+  // Bots
+  BOT_LEVELS: ['rookie', 'soldier', 'mirror', 'elite', 'adaptive'],
+  BOT_LEVEL_LABELS: { rookie: 'Rookie', soldier: 'Soldat', mirror: 'Spiegel', elite: 'Elite', adaptive: 'Adaptiv' },
+  BOT_DECIDE_EVERY: 6,    // Bots entscheiden alle 6 Ticks (100 ms)
+
   // Lobby
   MAX_PLAYERS: 8,
   NAME_MAX: 16,
