@@ -154,6 +154,7 @@ class Room {
         break;
       case 'toLobby':
         if (isHost && this.phase === 'results') {
+          this.loadModels(); // frisch trainierte Stufen ohne Neustart freischalten
           this.setPhase('lobby');
           if (this.settings.mode === 'teams') this.balanceTeams();
           this.broadcastLobby();

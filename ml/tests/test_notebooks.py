@@ -6,11 +6,13 @@ from pathlib import Path
 
 import nbformat
 import pytest
-from nbconvert.preprocessors import ExecutePreprocessor
+from nbconvert.preprocessors import CellExecutionError, ExecutePreprocessor
 
+from helpers import make_owner_recordings
 from tankml.config import REPO_ROOT
 
 NB_DIR = REPO_ROOT / 'ml' / 'notebooks'
+OWNER = 'Testbesitzer'
 NAMES = ['01_business_understanding', '02_data_understanding', '03_data_preparation',
          '04_modeling', '05_evaluation', '06_deployment']
 PHASES = ['Geschäftsverständnis', 'Datenverständnis', 'Datenaufbereitung', 'Modellierung', 'Evaluation', 'Bereitstellung']
@@ -22,6 +24,7 @@ def env_dirs(tmp_path_factory):
     rec, models = base / 'recordings', base / 'models'
     subprocess.run([sys.executable, str(REPO_ROOT / 'ml' / 'scripts' / 'generate_bot_data.py'),
                     '--matches', '3', '--seconds', '30', '--out', str(rec)], check=True, capture_output=True)
+    make_owner_recordings(rec, OWNER)   # Bot 1 spielt den Besitzer: echter Pfad, kein Demo-Modus
     return rec, models
 
 
@@ -36,6 +39,7 @@ def test_first_cell_names_phase(name, phase):
 def test_notebooks_run_in_quick_mode(env_dirs, monkeypatch):
     rec, models = env_dirs
     monkeypatch.setenv('TANKML_QUICK', '1')
+    monkeypatch.setenv('TANKML_OWNER', OWNER)
     monkeypatch.setenv('TANKML_RECORDINGS_DIR', str(rec))
     monkeypatch.setenv('TANKML_MODELS_DIR', str(models))
     monkeypatch.setenv('MPLBACKEND', 'Agg')
@@ -75,6 +79,8 @@ def test_notebook_04_does_not_overwrite_existing_elite(tmp_path, monkeypatch):
     rec, models = tmp_path / 'rec', tmp_path / 'models'
     subprocess.run([sys.executable, str(REPO_ROOT / 'ml' / 'scripts' / 'generate_bot_data.py'),
                     '--matches', '3', '--seconds', '20', '--out', str(rec)], check=True, capture_output=True)
+    make_owner_recordings(rec, OWNER)
+    monkeypatch.setenv('TANKML_OWNER', OWNER)
     models.mkdir()
     (models / 'elite.json').write_text('{"keep": "me"}', encoding='utf-8')
     monkeypatch.setenv('TANKML_QUICK', '1')
@@ -85,3 +91,18 @@ def test_notebook_04_does_not_overwrite_existing_elite(tmp_path, monkeypatch):
     ExecutePreprocessor(timeout=600, kernel_name='python3').preprocess(nb, {'metadata': {'path': str(NB_DIR)}})
     assert (models / 'elite.json').read_text(encoding='utf-8') == '{"keep": "me"}'
     assert (models / 'elite_notebook.json').is_file() and (models / 'elite_notebook_history.json').is_file()
+
+
+def test_recordings_without_owner_stop_the_notebook(tmp_path, monkeypatch):
+    """Es gibt Aufnahmen, aber keine des Besitzers: kein stiller Demo-Modus, sondern ein deutscher Fehler."""
+    rec, models = tmp_path / 'rec', tmp_path / 'models'
+    rec.mkdir()
+    (rec / 'a.jsonl').write_bytes((REPO_ROOT / 'test' / 'fixtures' / 'fixture_recording.jsonl').read_bytes())
+    monkeypatch.setenv('TANKML_QUICK', '1')
+    monkeypatch.setenv('TANKML_OWNER', 'Niemand')
+    monkeypatch.setenv('TANKML_RECORDINGS_DIR', str(rec))
+    monkeypatch.setenv('TANKML_MODELS_DIR', str(models))
+    nb = nbformat.read(NB_DIR / '03_data_preparation.ipynb', as_version=4)
+    with pytest.raises(CellExecutionError, match="Keine Daten für Spieler 'Niemand'"):
+        ExecutePreprocessor(timeout=600, kernel_name='python3').preprocess(nb, {'metadata': {'path': str(NB_DIR)}})
+    assert not models.exists()

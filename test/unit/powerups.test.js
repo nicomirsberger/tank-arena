@@ -152,6 +152,21 @@ test('Tarnung: Gegner sieht Panzer nicht, Besitzer mit Flag 8, Schuss enttarnt 0
   assert.ok(stateFor(g, 2).p.some((e) => e[0] === 1));
 });
 
+test('Bot-Gehirn verrät getarnte Gegner nicht', () => {
+  const g = makeGame();
+  place(g.tanks.get(1), 800, 450);
+  place(g.tanks.get(2), 100, 100);
+  g.brainEnabled = true;
+  g.addController({ tankId: 2, last: { action: 3, probs: null, label: 'Soldat' }, tick() {} });
+  g.step(DT);
+  assert.deepStrictEqual(stateFor(g, 1).br.map((e) => e[0]), [2]);
+  applyPowerup(g, g.tanks.get(2), 'cloak');
+  g.step(DT);
+  assert.deepStrictEqual(stateFor(g, 1).br, []);
+  assert.deepStrictEqual(stateFor(g, 2).br.map((e) => e[0]), [2]);
+  assert.deepStrictEqual(stateFor(g, null).br.map((e) => e[0]), [2]);
+});
+
 test('Tarnung: Teamkamerad sieht den getarnten Panzer', () => {
   const g = makeGame('same');
   place(g.tanks.get(1), 800, 450);

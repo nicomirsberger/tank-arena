@@ -51,3 +51,14 @@ def test_action_labels():
     assert ACTION_LABELS[14] == 'rechts+vor'
     assert ACTION_LABELS[1 * 6 + 1 * 2 + 1] == 'links+vor+Feuer'
     assert len(set(ACTION_LABELS)) == 18
+
+
+def test_load_all_skips_corrupt_file_with_warning(fixture_path, tmp_path):
+    (tmp_path / 'a.jsonl').write_bytes(fixture_path.read_bytes())
+    (tmp_path / 'b_kaputt.jsonl').write_text('{"type":"sample","t":0}\nkein json\n', encoding='utf-8')
+    (tmp_path / 'c_binaer.jsonl').write_bytes(b'\xff\xfe\x00kaputt')
+    with pytest.warns(UserWarning) as record:
+        recs, df = load_all(tmp_path)
+    assert len(recs) == 1 and len(df) == len(recs[0].samples)
+    msgs = [str(w.message) for w in record if 'übersprungen' in str(w.message)]
+    assert any('b_kaputt.jsonl' in m for m in msgs) and any('c_binaer.jsonl' in m for m in msgs)

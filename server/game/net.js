@@ -86,9 +86,11 @@ function stateFor(game, viewerId) {
   }
   if (game.brainEnabled) {
     // Bot-Gehirn: [Bot-Id, Aktion, Sicherheit (-1 = keine Wahrscheinlichkeiten), Bezeichnung]
+    // Nur Bots, die der Betrachter auch sieht (getarnte Gegner fehlen wie in `p`)
+    const visible = new Set(p.map((e) => e[0]));
     msg.br = [];
     for (const c of game.controllers) {
-      if (!c.last || !game.tanks.has(c.tankId)) continue;
+      if (!c.last || !visible.has(c.tankId)) continue;
       const { action, probs, label } = c.last;
       const conf = probs && probs[action] !== undefined ? Math.round(probs[action] * 100) / 100 : -1;
       msg.br.push([c.tankId, action, conf, label]);

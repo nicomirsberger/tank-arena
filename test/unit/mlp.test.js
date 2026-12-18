@@ -76,6 +76,8 @@ test('fehlende, kaputte oder fremde Modelle ergeben null mit deutscher Warnung',
     unknownFeature: write('feat.json', JSON.stringify({ ...bad, features: ['self_x', 'gibt_es_nicht', 'self_y'] })),
     wrongWidth: write('width.json', JSON.stringify({ ...bad, mean: [0, 0] })),
     wrongActions: write('act.json', JSON.stringify({ ...bad, layers: [bad.layers[0], { W: [[1, 1, 1, 1]], b: [0], activation: 'softmax' }] })),
+    wrongFeaturesVersion: write('fv.json', JSON.stringify({ ...bad, featuresVersion: 2 })),
+    noFeaturesVersion: write('nofv.json', JSON.stringify({ ...bad, featuresVersion: undefined })),
     nan: write('nan.json', JSON.stringify({ ...bad, layers: [{ ...bad.layers[0], b: [null, 0, 0, 0] }, bad.layers[1]] })),
   };
   for (const [name, p] of Object.entries(cases)) {
@@ -84,6 +86,7 @@ test('fehlende, kaputte oder fremde Modelle ergeben null mit deutscher Warnung',
     assert.strictEqual(warns.length, 1, name);
     assert.match(warns[0], /Modell/, name);
   }
+  assert.match(quiet(() => loadModel(cases.wrongFeaturesVersion)).warns[0], /Merkmalsversion/);
   assert.strictEqual(quiet(() => loadModel(null)).value, null);
   assert.strictEqual(quiet(() => loadModel({ format: 'tank-mlp' })).value, null);
 });
@@ -118,4 +121,20 @@ test('Room: Server startet ohne/mit defekten Modellen; Stufe gesperrt, Neuladen 
   fs.copyFileSync(FIXTURE, path.join(dir, 'mirror.json'));
   room.loadModels();
   assert.ok(avail().includes('mirror'));
+});
+
+test('Room: Rückkehr in die Lobby lädt die Modelle neu (frisch trainierte Stufe ohne Neustart)', () => {
+  const dir = tmpDir();
+  const room = new Room({ recordDir: null, modelsDir: dir });
+  const sent = [];
+  const ws = { readyState: 1, send: (m) => sent.push(JSON.parse(m)) };
+  room.clients.add(ws);
+  room.onMessage(ws, JSON.stringify({ t: 'join', name: 'Anna' }));
+  assert.ok(ws.playerId);
+  room.phase = 'results';
+  fs.copyFileSync(FIXTURE, path.join(dir, 'mirror.json'));
+  room.onMessage(ws, JSON.stringify({ t: 'toLobby' }));
+  assert.strictEqual(room.phase, 'lobby');
+  const lobby = sent.filter((m) => m.t === 'lobby').pop();
+  assert.ok(lobby.botLevels.find((l) => l.id === 'mirror').available);
 });

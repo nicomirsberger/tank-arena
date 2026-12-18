@@ -39,6 +39,14 @@ def select_owner(df, owner=OWNER_NAME, kinds=('human',)):
     return rows.reset_index(drop=True)
 
 
+def bot_rows(df, levels=('soldier',)):
+    """Zusatzdaten für den Mirror: nur Bot-Zeilen der angegebenen Stufen (Voreinstellung: Soldat)."""
+    return df[(df['kind'] == 'bot') & df['level'].isin(list(levels))].reset_index(drop=True)
+
+
+MIN_ACTION_CLASSES = 3
+
+
 def _idle_mask(df):
     """True für Zeilen, die zu einer zu langen Leerlaufphase gehören und über die ersten 0,5 s hinausgehen."""
     drop = pd.Series(False, index=df.index)
@@ -134,6 +142,11 @@ def build_dataset(df_owner, df_bots=None, bot_weight=0.3, test=0.2, val=0.1, see
         bots = bots[~bots['match'].isin(owner['match'].unique())]
         train = pd.concat([train, bots], ignore_index=True)
         w = np.concatenate([w, np.full(len(bots), float(bot_weight))])
+    n_classes = train['action'].nunique()
+    if n_classes < MIN_ACTION_CLASSES:
+        raise ValueError(f'Im Training kommen nur {n_classes} verschiedene Aktionen vor; für das Modell werden '
+                         f'mindestens {MIN_ACTION_CLASSES} verschiedene Aktionen benötigt. Bitte mehr bzw. '
+                         f'abwechslungsreicher spielen und aufzeichnen.')
     features = select_features(train)
     mean, std = fit_scaler(train, features)
     scale = lambda d: (d[features].to_numpy(dtype=float) - mean) / std  # noqa: E731

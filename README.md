@@ -249,7 +249,8 @@ source ml/.venv/bin/activate
 jupyter lab ml/notebooks
 ```
 
-- Gibt es noch keine eigenen Aufzeichnungen, laufen die Notebooks im **Demo-Modus** mit Bot-Daten und schreiben nichts nach `data/` oder `models/`.
+- Gibt es noch gar keine Aufzeichnungen, laufen die Notebooks im **Demo-Modus** mit Bot-Daten und schreiben nichts nach `data/` oder `models/`.
+  Gibt es Aufzeichnungen, aber keine mit deinem Namen (`OWNER_NAME`), brechen sie mit einer Fehlermeldung ab, die die gefundenen Namen nennt.
 - **Notebook 04** überschreibt ein vorhandenes `models/elite.json` **nicht** (`OVERWRITE_ELITE = False`):
   Es schreibt dann `models/elite_notebook.json`. Die Notebooks 05 und 06 verwenden nur `models/elite.json`.
 - Notebooks neu erzeugen (falls nötig): `python ml/notebooks/_build.py`.
@@ -262,6 +263,7 @@ jupyter lab ml/notebooks
 # 1. Spiegel aus deinen Aufzeichnungen -> models/mirror.json
 python ml/scripts/train_mirror.py --owner "Dein Name"
 # 2. Elite per Selbstspiel -> models/elite.json (dauert; zum Testen: --generations 2 --population 4)
+#    Eine vorhandene elite.json wird vorher als elite_backup_<Zeit>.json gesichert; Strg+C speichert das bisher beste Modell.
 python ml/scripts/train_elite.py
 # 3. Turnier und Auswertung -> models/progress.json
 python ml/scripts/evaluate.py --owner "Dein Name"
@@ -269,7 +271,9 @@ python ml/scripts/evaluate.py --owner "Dein Name"
 
 Optional: `python ml/scripts/generate_bot_data.py --matches 20` erzeugt Übungsdaten aus Bot-gegen-Bot-Partien
 (Standard-Ziel `data/recordings`, mit `--out` einen anderen Ordner wählen, damit deine eigenen Aufzeichnungen
-unberührt bleiben). Danach den Server neu starten, dann sind Spiegel und Elite in der Lobby wählbar.
+unberührt bleiben). Mit `--with-bots` mischt `train_mirror.py` Zeilen der **Soldat**-Bots (mit kleinem Gewicht) bei.
+Ein Neustart des Servers ist nicht nötig: Er lädt die Modelle beim Partiestart und bei „Zurück zur Lobby“ neu,
+dann sind Spiegel und Elite in der Lobby wählbar.
 
 ---
 
@@ -386,6 +390,6 @@ Dann der Reihe nach prüfen:
 | „Verbindung zum Server verloren“ | Server neu starten und die Seite neu laden. |
 | Darstellung ruckelt | Andere Programme/Tabs schließen. Das Spiel benötigt einen aktuellen Browser (Safari 16.2+ oder Chrome 111+). |
 | Spielwerte anpassen | Alle Werte (Tempo, Kugeln, Power-up-Dauer …) stehen in `server/constants.js`. |
-| Spiegel/Elite sind gesperrt („nicht trainiert“) | `models/mirror.json` bzw. `models/elite.json` fehlt. Erst trainieren (siehe „Der CRISP-DM-Ablauf“), dann den Server neu starten. |
+| Spiegel/Elite sind gesperrt („nicht trainiert“) | `models/mirror.json` bzw. `models/elite.json` fehlt. Erst trainieren (siehe „Der CRISP-DM-Ablauf“), dann „Zurück zur Lobby“ oder den Server neu starten. Ein Modell mit anderer Merkmalsversion wird ebenfalls abgelehnt (neu trainieren). |
 | Training: „Keine Daten für Spieler …“ | `--owner` bzw. `OWNER_NAME` stimmt nicht mit dem Namen im Spiel überein. Das Skript nennt die gefundenen Namen. |
 | Training: „Für Train/Val/Test werden mindestens 3 Partien benötigt, gefunden: …“ | Die Daten werden partieweise aufgeteilt. Mit deinem Namen müssen mindestens 3 Partien aufgezeichnet sein (besser ca. 10). Weiterspielen, dann erneut trainieren. |

@@ -57,9 +57,16 @@ def load_recording(path):
 
 
 def load_all(directory=RECORDINGS_DIR):
-    """Lädt alle *.jsonl eines Ordners -> (Liste von Recording, DataFrame aller Samples)."""
+    """Lädt alle *.jsonl eines Ordners -> (Liste von Recording, DataFrame aller Samples).
+    Beschädigte Dateien (z. B. ohne Kopfzeile) werden mit Warnung übersprungen."""
     files = sorted(Path(directory).glob('*.jsonl')) if Path(directory).is_dir() else []
-    recs = [load_recording(p) for p in files]
+    recs = []
+    for p in files:
+        try:
+            recs.append(load_recording(p))
+        except (ValueError, KeyError, TypeError, OSError) as err:
+            # Eine kaputte Datei soll nicht alle anderen blockieren
+            warnings.warn(f'{p.name}: Datei ist beschädigt und wird übersprungen ({err}).')
     if not recs:
         return [], pd.DataFrame(columns=BASE_COLUMNS)
     return recs, pd.concat([r.samples for r in recs], ignore_index=True)

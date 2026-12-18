@@ -41,8 +41,9 @@ def _rec(date, owner_name='Ich'):
         {'t': 3, 'name': 'kill', 'data': {'victim': 1, 'killer': 3}},
         {'t': 4, 'name': 'shot', 'data': {'tank': 1}},
     ])
+    samples = pd.DataFrame({'t': [0.0, 60.0], 'name': [owner_name, 'Bot A'], 'kind': ['human', 'bot']})
     return SimpleNamespace(header={'startedAt': f'{date}T10:00:00Z', 'players': players}, events=ev,
-                           samples=pd.DataFrame({'t': [0.0, 60.0]}), result={'duration': 120})
+                           samples=samples, result={'duration': 120})
 
 
 def test_owner_vs_levels():
@@ -75,3 +76,44 @@ def test_build_progress_without_models(tmp_path):
     prog = build_progress([], 'Ich', None, tmp_path)
     assert prog['mirror']['accuracy'] is None and prog['winRates'] == [] and prog['generations'] == []
     assert not prog['criteria']['mirrorMet'] and not prog['criteria']['eliteMet']
+
+
+def test_owner_vs_levels_skips_levels_without_duels():
+    rec = _rec('2026-12-01')
+    rec.header['players'].append({'id': 4, 'name': 'Bot C', 'kind': 'bot', 'level': 'mirror'})
+    df = owner_vs_levels([rec], 'Ich')
+    assert set(df['level']) == {'rookie', 'soldier'}      # gegen Mirror weder Abschuss noch Tod
+
+
+def test_progress_counts_only_recordings_with_owner(tmp_path):
+    prog = build_progress([_rec('2026-12-01'), _rec('2026-12-02', owner_name='Andere')], 'Ich', None, tmp_path)
+    assert prog['matchesRecorded'] == 1
+    assert prog['hoursPlayed'] == pytest.approx(0.03, abs=0.001)   # 2 Partien wären 0,07
+
+
+def test_tournament_entrants_mirror_samples_like_live_elite_greedy(tmp_path):
+    from tankml.config import REPO_ROOT
+    from tankml.evaluate import tournament_entrants
+    tiny = (REPO_ROOT / 'test' / 'fixtures' / 'mlp_tiny.json').read_text()
+    for name in ('mirror', 'elite', 'elite_gen_1', 'elite_gen_2', 'elite_gen_10'):
+        (tmp_path / f'{name}.json').write_text(tiny)
+    entrants, notes = tournament_entrants(tmp_path)
+    assert list(entrants) == ['rookie', 'soldier', 'mirror', 'elite'] and notes == []
+    assert not entrants['mirror'].get('greedy')            # wie im Spiel: Temperatur 0,5
+    assert entrants['elite']['greedy'] is True
+    with_gen, _ = tournament_entrants(tmp_path, early_generation=True)
+    assert list(with_gen) == ['rookie', 'soldier', 'mirror', 'elite_gen1', 'elite']
+    missing, notes = tournament_entrants(tmp_path / 'leer')
+    assert list(missing) == ['rookie', 'soldier'] and len(notes) == 2
+
+
+def test_tournament_with_sampling_mirror_is_deterministic():
+    from tankml.config import REPO_ROOT
+    from tankml.evaluate import tournament_entrants
+    entrants, _ = tournament_entrants(REPO_ROOT / 'ml' / 'tests' / 'gibt-es-nicht')
+    tiny = json.loads((REPO_ROOT / 'test' / 'fixtures' / 'mlp_tiny.json').read_text())
+    entrants = {'soldier': entrants['soldier'], 'mirror': {'policy': 'mlp', 'model': tiny}}
+    with Simulator() as sim:
+        a = tournament(sim, entrants, seeds=[1, 2], seconds=5)
+        b = tournament(sim, entrants, seeds=[1, 2], seconds=5)
+    pd.testing.assert_frame_equal(a, b)

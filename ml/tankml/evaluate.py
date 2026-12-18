@@ -52,6 +52,41 @@ def tournament(sim, entrants, seeds, seconds=120):
     return pd.DataFrame(rows)
 
 
+def tournament_entrants(models_dir=MODELS_DIR, early_generation=False):
+    """Teilnehmer fürs Turnier -> (entrants, Hinweise). Jeder Bot spielt so wie im Spiel:
+    Mirror zieht seine Aktion zufällig (Temperatur 0,5, über den Seed reproduzierbar), Elite wählt immer
+    die wahrscheinlichste Aktion (greedy). `early_generation`: zusätzlich die früheste gespeicherte
+    Elite-Generation (elite_gen_N.json) zum Vergleich."""
+    models_dir = Path(models_dir)
+    entrants = {'rookie': {'policy': 'rules', 'level': 'rookie'}, 'soldier': {'policy': 'rules', 'level': 'soldier'}}
+    notes = []
+
+    def load(path):
+        try:
+            return json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as err:
+            notes.append(f'Warnung: {path} nicht lesbar ({err}), wird übersprungen.')
+            return None
+
+    for name, greedy in (('mirror', False), ('elite', True)):
+        path = models_dir / f'{name}.json'
+        if not path.is_file():
+            notes.append(f'Hinweis: {path} fehlt, {name} nimmt nicht am Turnier teil.')
+            continue
+        model = load(path)
+        if model is None:
+            continue
+        if name == 'elite' and early_generation:
+            gens = sorted(models_dir.glob('elite_gen_*.json'), key=lambda p: int(p.stem.rsplit('_', 1)[1]))
+            first = load(gens[0]) if len(gens) > 1 else None
+            if first is not None:
+                entrants[gens[0].stem.replace('elite_gen_', 'elite_gen')] = {'policy': 'mlp', 'model': first,
+                                                                            'greedy': True}
+        entrants[name] = {'policy': 'mlp', 'model': model, 'greedy': True} if greedy else {'policy': 'mlp',
+                                                                                          'model': model}
+    return entrants, notes
+
+
 def owner_vs_levels(recs, owner):
     """K/D des Besitzers je Partie-Datum und Gegnerstufe (nur Bots; Abschüsse/Tode gegen Bots dieser Stufe)."""
     cols = ['date', 'level', 'kills', 'deaths', 'kd']
@@ -75,9 +110,22 @@ def owner_vs_levels(recs, owner):
         bot_levels = {p.get('level') for p in players.values() if p.get('kind') == 'bot'}
         for level in sorted(bot_levels | set(stats), key=str):
             k, dth = stats.get(level, [0, 0])
+            if k + dth == 0:      # kein Duell gegen diese Stufe: K/D wäre bedeutungslos (nicht 0)
+                continue
             rows.append({'date': date, 'level': level, 'kills': k, 'deaths': dth, 'kd': k / max(dth, 1)})
     df = pd.DataFrame(rows, columns=cols)
     return df.sort_values(['date', 'level'], kind='stable').reset_index(drop=True)
+
+
+def has_owner(rec, owner):
+    """True, wenn die Aufzeichnung Messwerte des Besitzers (als Mensch) enthält."""
+    s = rec.samples
+    if s is None or 'name' not in s.columns:
+        return False
+    rows = s['name'] == owner
+    if 'kind' in s.columns:
+        rows &= s['kind'] == 'human'
+    return bool(rows.any())
 
 
 def _read_json(path):
@@ -113,8 +161,9 @@ def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None)
                 entry[key], entry[key + 'CI'] = got if got else (None, None)
             win_rates.append(entry)
 
+    own = [r for r in recs if has_owner(r, owner)]   # nur Partien, in denen der Besitzer gespielt hat
     seconds = 0.0
-    for r in recs:
+    for r in own:
         dur = (r.result or {}).get('duration')
         seconds += float(dur) if dur is not None else (float(r.samples['t'].max()) if len(r.samples) else 0.0)
     kd = owner_vs_levels(recs, owner)
@@ -122,7 +171,7 @@ def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None)
     acc = mirror['accuracy']
     return {
         'generatedAt': (now or datetime.now(timezone.utc)).isoformat(),
-        'matchesRecorded': len(recs),
+        'matchesRecorded': len(own),
         'hoursPlayed': round(seconds / 3600, 2),
         'mirror': mirror,
         'generations': generations,

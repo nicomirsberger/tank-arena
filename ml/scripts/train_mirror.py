@@ -10,13 +10,13 @@ from tankml.config import ACTION_LABELS, MODELS_DIR, OWNER_NAME, RECORDINGS_DIR 
 from tankml.export import export_mlp  # noqa: E402
 from tankml.io import load_all  # noqa: E402
 from tankml.model import baseline_majority, evaluate_classifier, train_mlp  # noqa: E402
-from tankml.prepare import build_dataset, check_same_features, select_owner  # noqa: E402
+from tankml.prepare import bot_rows, build_dataset, check_same_features, select_owner  # noqa: E402
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--owner', default=OWNER_NAME, help='Spielername des Besitzers')
-    ap.add_argument('--with-bots', action='store_true', help='Bot-Aufzeichnungen mit kleinem Gewicht beimischen')
+    ap.add_argument('--with-bots', action='store_true', help='Soldat-Bot-Zeilen aus den Aufzeichnungen mit kleinem Gewicht beimischen')
     ap.add_argument('--bot-weight', type=float, default=0.3)
     ap.add_argument('--data', default=str(RECORDINGS_DIR), help='Ordner mit Aufzeichnungen')
     ap.add_argument('--out', default=str(MODELS_DIR / 'mirror.json'))
@@ -29,7 +29,7 @@ def main():
             raise ValueError(f'Keine Aufzeichnungen (*.jsonl) in {args.data} gefunden.')
         check_same_features(recs)
         owner = select_owner(df, args.owner)
-        bots = df[df['name'] != args.owner] if args.with_bots else None
+        bots = bot_rows(df) if args.with_bots else None   # nur Soldat-Bots, nie andere Menschen
         ds = build_dataset(owner, bots, bot_weight=args.bot_weight, seed=args.seed)
     except ValueError as err:
         print(f'Fehler: {err}', file=sys.stderr)

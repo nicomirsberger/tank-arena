@@ -1,7 +1,9 @@
+import numpy as np
+import pandas as pd
 import pytest
 
 from tankml.io import load_recording
-from tankml.prepare import (build_dataset, check_same_features, class_weights, clean, fit_scaler,
+from tankml.prepare import (bot_rows, build_dataset, check_same_features, class_weights, clean, fit_scaler,
                             select_features, select_owner, split_by_match)
 
 
@@ -74,3 +76,20 @@ def test_mismatched_feature_lists_raise(fixture_path):
     b.header = dict(b.header, featureNames=b.header['featureNames'][:-1])
     with pytest.raises(ValueError, match='unterschiedliche Merkmalslisten'):
         check_same_features([a, b])
+
+
+def test_bot_rows_only_soldier_bots_by_default(df):
+    human = df[df['name'] == 'Bot Rookie 1'].assign(name='Ich', kind='human', level=None)
+    data = pd.concat([df, human], ignore_index=True)
+    rows = bot_rows(data)
+    assert len(rows) and set(rows['level']) == {'soldier'} and set(rows['kind']) == {'bot'}
+    both = bot_rows(data, levels=('rookie', 'soldier'))
+    assert set(both['level']) == {'rookie', 'soldier'}
+    assert 'Ich' not in set(both['name'])
+
+
+def test_build_dataset_needs_three_action_classes(df):
+    owner = select_owner(df, 'Bot Rookie 1', kinds=None).copy()
+    owner['action'] = np.where(np.arange(len(owner)) % 2 == 0, 2, 3)   # nur zwei Aktionen
+    with pytest.raises(ValueError, match='mindestens 3 verschiedene Aktionen'):
+        build_dataset(owner, seed=0)

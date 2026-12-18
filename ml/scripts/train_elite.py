@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -39,6 +40,16 @@ def main(argv=None):
     out.mkdir(parents=True, exist_ok=True)
 
     history = []
+    latest = {}   # bestes Modell der letzten fertigen Generation (für Abbruch mit Strg+C)
+
+    def save_elite(model):
+        target = out / 'elite.json'
+        if target.is_file():
+            backup = out / f'elite_backup_{datetime.now().strftime("%Y%m%d-%H%M%S")}.json'
+            target.replace(backup)
+            print(f'Hinweis: Die vorhandene elite.json wurde als Sicherung nach {backup.name} verschoben.')
+        target.write_text(json.dumps(model), encoding='utf-8')
+        return target
 
     def write_history():
         (out / 'elite_history.json').write_text(json.dumps(history, indent=1), encoding='utf-8')
@@ -49,6 +60,7 @@ def main(argv=None):
 
     def on_generation(gen, best, stats):
         history.append(stats)
+        latest['best'] = best
         write_history()
         (out / f'elite_gen_{gen}.json').write_text(json.dumps(best), encoding='utf-8')
         print(f'Generation {gen}/{args.generations}: beste {stats["best"]:.2f}, '
@@ -62,8 +74,15 @@ def main(argv=None):
     except RuntimeError as err:
         print(f'Fehler: {err}', file=sys.stderr)
         return 1
-    (out / 'elite.json').write_text(json.dumps(best), encoding='utf-8')
-    print(f'Elite-Modell gespeichert: {out / "elite.json"}')
+    except KeyboardInterrupt:
+        if 'best' not in latest:
+            print('\nTraining abgebrochen, bevor eine Generation fertig war – es wurde nichts gespeichert.')
+            return 130
+        path = save_elite(latest['best'])
+        print(f'\nTraining abgebrochen. Das beste Modell bis Generation {len(history)} wurde gespeichert: {path}')
+        return 130
+    path = save_elite(best)
+    print(f'Elite-Modell gespeichert: {path}')
     return 0
 
 

@@ -27,6 +27,7 @@ const { updateMines } = require('./mines');
 const { buildResult } = require('./scoring');
 const { startMessage, scoresMessage, stateFor } = require('./net');
 const { createBotController } = require('../bots/factory');
+const { createPolicy } = require('../bots/levels');
 const { mulberry32 } = require('../util/rng');
 
 class Game {
@@ -137,6 +138,33 @@ class Game {
     this.controllers.push(c);
   }
 
+  /**
+   * Führt einen Controller aus. Ein Fehler (z. B. in einer Policy) darf die Partie nie beenden:
+   * Beim ersten Fehler gibt es eine Warnung und der Bot spielt als Soldat weiter; klappt auch das nicht,
+   * steht er still (Eingabe 0).
+   */
+  tickController(c) {
+    try {
+      c.tick(this);
+      return;
+    } catch (err) {
+      if (!c.crashed) {
+        c.crashed = true;
+        let fallback = 'steht ab jetzt still';
+        if ('policy' in c) {
+          try {
+            c.policy = createPolicy('soldier');
+            fallback = 'spielt ab jetzt als Soldat weiter';
+          } catch (e) {
+            c.policy = null;
+          }
+        }
+        console.warn(`Bot ${c.tankId}: Fehler in der Steuerung (${err && err.message}) – ${fallback}.`);
+      }
+      if (this.tanks.has(c.tankId)) this.setInput(c.tankId, 0);
+    }
+  }
+
   // ------------------------------------------------------------------ Ablauf
 
   start() {
@@ -170,7 +198,7 @@ class Game {
 
   /** Ein Simulationsschritt. */
   step(dt) {
-    for (const c of this.controllers) c.tick(this);
+    for (const c of this.controllers) this.tickController(c);
     this.time += dt;
     const t = this.time;
 

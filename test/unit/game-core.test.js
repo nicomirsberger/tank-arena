@@ -86,3 +86,39 @@ test('sendState-Hook bekommt eine Builder-Funktion', () => {
   assert.strictEqual(calls.length, 1);
   assert.strictEqual(calls[0].t, 's');
 });
+
+test('Fehler in einer Bot-Policy beendet die Partie nicht: einmal Warnung, danach Soldat', () => {
+  const { BotController } = require('../../server/bots/BotController');
+  const g = makeGame();
+  g.walls = [];
+  let calls = 0;
+  const broken = { name: 'kaputt', decide() { calls++; throw new Error('Testfehler'); } };
+  const c = new BotController({ tankId: 2, policy: broken, decideEvery: 1 });
+  g.addController(c);
+  const warns = [];
+  const orig = console.warn;
+  console.warn = (m) => warns.push(String(m));
+  try {
+    for (let i = 0; i < 120; i++) g.step(1 / 60);
+  } finally { console.warn = orig; }
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(warns.length, 1);
+  assert.match(warns[0], /Bot 2.*Soldat/);
+  assert.strictEqual(c.policy.name, 'rules');
+  assert.ok(c.last, 'Soldat entscheidet weiter');
+  assert.ok(g.time > 1.9);
+});
+
+test('Auch ein Controller ohne Policy-Ersatz bricht die Partie nicht ab (Eingabe 0)', () => {
+  const g = makeGame();
+  const warns = [];
+  const orig = console.warn;
+  console.warn = (m) => warns.push(String(m));
+  g.addController({ tankId: 1, tick() { throw new Error('kaputt'); } });
+  g.setInput(1, C.KEY_UP);
+  try {
+    for (let i = 0; i < 10; i++) g.step(1 / 60);
+  } finally { console.warn = orig; }
+  assert.strictEqual(warns.length, 1);
+  assert.strictEqual(g.tanks.get(1).input, 0);
+});

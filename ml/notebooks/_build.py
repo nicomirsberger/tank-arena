@@ -44,53 +44,21 @@ RECORDINGS_DIR = Path(os.environ.get('TANKML_RECORDINGS_DIR', config.RECORDINGS_
 MODELS_DIR = Path(os.environ.get('TANKML_MODELS_DIR', config.MODELS_DIR))
 '''
 
-# Daten laden (ab Notebook 02). Fällt auf Bot-Daten zurück, wenn es keine eigenen Aufnahmen gibt.
+# Daten laden (ab Notebook 02). Demo-Modus mit Bot-Daten nur, wenn es überhaupt keine Aufnahmen gibt.
 LOAD = '''\
-from tankml.io import load_all
-from tankml.prepare import check_same_features, select_owner
-from tankml.sim import Simulator
+from tankml.demo import load_or_demo
+from tankml.prepare import bot_rows
 
-DEMO = False   # True, wenn statt eigener Aufnahmen Bot-Daten benutzt werden
-recs, df = load_all(RECORDINGS_DIR)
-if not recs:
-    # Keine Aufnahmen vorhanden: kleine Bot-gegen-Bot-Partien erzeugen (in einen Temp-Ordner, nicht nach data/)
-    DEMO_DIR = Path(tempfile.gettempdir()) / 'tankml_demo_recordings'
-    DEMO_DIR.mkdir(parents=True, exist_ok=True)
-    if not list(DEMO_DIR.glob('*.jsonl')):
-        mixes = [['rookie', 'soldier'], ['soldier', 'soldier'], ['rookie', 'rookie']]
-        with Simulator() as sim:
-            for i, mix in enumerate(mixes, start=1):
-                sim.record([{'policy': 'rules', 'level': lv} for lv in mix], seed=i,
-                           out=DEMO_DIR / f'bots_seed{i}.jsonl', seconds=30)
-    recs, df = load_all(DEMO_DIR)
-    DEMO = True
-check_same_features(recs)
-
-try:
-    owner_df = select_owner(df, OWNER_NAME)
-except ValueError as err:
-    # Keine Daten des Besitzers: Ersatzweise gilt der Bot auf Platz 1 jeder Partie als "Besitzer".
-    DEMO = True
-    print('Hinweis:', err)
-    for r in recs:                                    # Namen auch in Kopf und Schnappschüssen umbenennen
-        for p in r.header['players']:
-            if p['id'] == 1:
-                p['name'] = OWNER_NAME
-        for s in r.snaps:
-            for t in s['tanks']:
-                if t['id'] == 1:
-                    t['name'] = OWNER_NAME
-        r.samples.loc[r.samples['tank'] == 1, ['name', 'kind']] = [OWNER_NAME, 'human']
-    df = pd.concat([r.samples for r in recs], ignore_index=True)
-    owner_df = select_owner(df, OWNER_NAME)
-
+# Gibt es Aufnahmen, aber keine von OWNER_NAME, bricht diese Zelle mit einer Fehlermeldung ab
+# (sie nennt die gefundenen Namen). Dann OWNER_NAME in der Parameterzelle bzw. in tankml/config.py korrigieren.
+recs, df, owner_df, DEMO = load_or_demo(RECORDINGS_DIR, OWNER_NAME)
 if DEMO:
-    print(f'HINWEIS (Demo-Modus): Es gibt keine eigenen Aufnahmen von "{OWNER_NAME}". Die Notebooks laufen mit '
-          f'Bot-Daten; der Bot auf Platz 1 steht stellvertretend für den Besitzer. Die Ergebnisse sind nur zum '
-          f'Ausprobieren gedacht, nicht für die Abgabe.')
+    print(f'HINWEIS (Demo-Modus): Im Ordner {RECORDINGS_DIR} gibt es noch keine Aufnahmen. Die Notebooks laufen mit '
+          f'Bot-Daten (Temp-Ordner); der Bot auf Platz 1 steht stellvertretend für den Besitzer "{OWNER_NAME}". '
+          f'Die Ergebnisse sind nur zum Ausprobieren gedacht, nicht für die Abgabe.')
     if 'TANKML_MODELS_DIR' not in os.environ:       # echte Modelle niemals mit Demo-Modellen überschreiben
         MODELS_DIR = Path(tempfile.gettempdir()) / 'tankml_demo_models'
-bots_df = df[df['name'] != OWNER_NAME]
+bots_df = bot_rows(df)      # mögliche Zusatzdaten: nur Zeilen der Soldat-Bots
 print(f'{len(recs)} Partien, {len(df)} Samples, davon {len(owner_df)} vom Besitzer. Modelle: {MODELS_DIR}')
 '''
 
@@ -105,8 +73,10 @@ def standard_start(title, intro, with_data=True, extra_params=''):
                                'die Parameter (`QUICK = True` bedeutet: nur ein winziger Probelauf).'),
              new_code_cell(SETUP), new_code_cell(PARAMS + extra_params)]
     if with_data:
-        cells += [new_markdown_cell('Jetzt werden die Aufnahmen geladen. Gibt es keine eigenen Daten, '
-                                    'benutzt das Notebook Bot-Daten und sagt das deutlich.'),
+        cells += [new_markdown_cell('Jetzt werden die Aufnahmen geladen. Gibt es noch gar keine Aufnahmen, '
+                                    'benutzt das Notebook Bot-Daten und sagt das deutlich (Demo-Modus). Gibt es Aufnahmen, '
+                                    'aber keine von `OWNER_NAME`, bricht es mit einer Fehlermeldung ab: Dann ist der Name '
+                                    'falsch geschrieben.'),
                   new_code_cell(LOAD)]
     return cells
 
@@ -232,9 +202,11 @@ fig, ax = plt.subplots(figsize=(8, 4.7))
 plot_position_heatmap(recs, OWNER_NAME, ax)
 plt.show()'''),
         new_markdown_cell('## Verteilung einzelner Merkmale\n\n'
-                          'Jeder Messwert besteht aus 60 Merkmalen (Entfernungen zu Gegnern, 8 Strahlen zu den Wänden, Geschosse, Power-Ups ...). '
+                          'Jeder Messwert besteht aus vielen Merkmalen (Entfernungen zu Gegnern, 8 Strahlen zu den Wänden, Geschosse, Power-Ups ...); '
+                          'die genaue Zahl gibt die nächste Zelle aus. '
                           'Zwei Beispiele, getrennt nach Besitzer und Bots: Abstand zum nächsten Gegner und Abstand zur Wand voraus.'),
         new_code_cell('''\
+print(f'Jeder Messwert hat {len(recs[0].header["featureNames"])} Merkmale.')
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
 plot_feature_hist(df, 'enemy0_dist', 'gruppe', axes[0])
 plot_feature_hist(df, 'ray0_dist', 'gruppe', axes[1])
@@ -331,7 +303,8 @@ cw = class_weights(ds.y_train)
 gewichte = pd.Series({config.ACTION_LABELS[a]: round(w, 2) for a, w in cw.items()}, name='Gewicht')
 display(gewichte.sort_values().to_frame())'''),
         new_markdown_cell('## Optional: Bot-Daten als Zusatz\n\n'
-                          'Mit wenigen eigenen Partien kann man Bot-Aufnahmen beimischen. Sie gelten nur im **Training** und zählen weniger (`bot_weight=0.3`). '
+                          'Mit wenigen eigenen Partien kann man Zeilen der **Soldat-Bots** beimischen (`bots_df`, andere Menschen und Rookie-Bots nicht). '
+                          'Sie gelten nur im **Training** und zählen weniger (`bot_weight=0.3`). '
                           'Validierung und Test bleiben rein vom Besitzer. Partien, in denen der Besitzer mitspielte, werden nicht doppelt benutzt.'),
         new_code_cell('''\
 ds_mix = build_dataset(owner_df, bots_df if len(bots_df) else None, bot_weight=0.3, seed=0)
@@ -361,7 +334,7 @@ def nb04():
         new_code_cell('''\
 from tankml.prepare import build_dataset
 
-WITH_BOTS = False   # True: Bot-Daten mit kleinem Gewicht beimischen
+WITH_BOTS = False   # True: Soldat-Bot-Daten mit kleinem Gewicht beimischen
 ds = build_dataset(owner_df, bots_df if (WITH_BOTS and len(bots_df)) else None, bot_weight=0.3, seed=0)
 print(f'Training {ds.X_train.shape}, Validierung {ds.X_val.shape}, Test {ds.X_test.shape}')'''),
         new_markdown_cell('## Basislinie\n\nBevor wir ein Netz bewerten, brauchen wir einen Maßstab: Wie gut wäre ein Modell, das **immer die häufigste Aktion** der Trainingsdaten sagt? '
@@ -541,24 +514,18 @@ plt.show()'''),
         new_markdown_cell('## Turnier der Stufen\n\n'
                           'Jeder tritt gegen jeden an (Duelle, beide Startplätze, mehrere Seeds). Sieger eines Duells ist, wer mehr Abschüsse hat; '
                           'bei Gleichstand gilt unentschieden (zählt nicht als Sieg). Zu jeder Siegquote gehört ein **Wilson-Konfidenzintervall**: '
-                          'Es zeigt, wie unsicher die Quote bei wenigen Spielen ist. Ein Intervall, das 50 % einschließt, bedeutet: kein klarer Unterschied.'),
+                          'Es zeigt, wie unsicher die Quote bei wenigen Spielen ist. Ein Intervall, das 50 % einschließt, bedeutet: kein klarer Unterschied.\n\n'
+                          'Gemessen wird genau der Bot, der im Spiel antritt: Der Mirror zieht seine Aktion zufällig aus seinen Wahrscheinlichkeiten '
+                          '(Temperatur 0,5, über die Seeds reproduzierbar), der Elite nimmt immer die wahrscheinlichste Aktion.'),
         new_code_cell('''\
 import json
-from tankml.evaluate import tournament
+from tankml.evaluate import tournament, tournament_entrants
 from tankml.sim import SimulatorPool
 
-entrants = {'rookie': {'policy': 'rules', 'level': 'rookie'},
-            'soldier': {'policy': 'rules', 'level': 'soldier'},
-            'mirror': {'policy': 'mlp', 'model': mirror, 'greedy': True}}
-gen_files = sorted(MODELS_DIR.glob('elite_gen_*.json'), key=lambda p: int(p.stem.rsplit('_', 1)[1]))
-elite_path = MODELS_DIR / 'elite.json'
-if len(gen_files) > 1:       # frühe Generation zum Vergleich, falls es mehrere gibt
-    entrants[gen_files[0].stem.replace('elite_gen_', 'elite_gen')] = {
-        'policy': 'mlp', 'model': load_exported(gen_files[0]), 'greedy': True}
-if elite_path.is_file():
-    entrants['elite'] = {'policy': 'mlp', 'model': load_exported(elite_path), 'greedy': True}
-else:
-    print('Hinweis: elite.json fehlt (Notebook 04), der Elite nimmt nicht teil.')
+# Jeder Bot spielt wie im Spiel: Mirror wählt zufällig (Temperatur 0,5, über die Seeds reproduzierbar), Elite greedy.
+entrants, notes = tournament_entrants(MODELS_DIR, early_generation=True)
+for note in notes:
+    print(note)
 
 SEEDS, SECONDS, WORKERS = (range(1, 3), 10, 2) if QUICK else (range(1, 11), 60, 4)
 print(f'Teilnehmer: {list(entrants)}; {len(SEEDS)} Seeds x 2 Startplätze, {SECONDS} s je Partie')

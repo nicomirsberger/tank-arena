@@ -3,8 +3,11 @@
  * Ungültige Dateien führen nie zu Abstürzen: loadModel liefert dann null (mit deutscher Warnung).
  */
 const fs = require('fs');
-const { FEATURE_NAMES } = require('../features');
+const { FEATURE_NAMES, FEATURES_VERSION } = require('../features');
 const { ACTION_COUNT } = require('../actions');
+
+/** Temperatur des Mirror im Spiel; auch Voreinstellung im Headless-Runner (Turnier, Evolution misst denselben Bot). */
+const MIRROR_TEMPERATURE = 0.5;
 
 const isNumArray = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => typeof v === 'number' && Number.isFinite(v));
 
@@ -13,6 +16,9 @@ function validateModel(m) {
   if (!m || typeof m !== 'object') return 'kein Objekt';
   if (m.format !== 'tank-mlp') return 'falsches Format';
   if (m.version !== 1) return 'unbekannte Version';
+  if (m.featuresVersion !== FEATURES_VERSION) {
+    return `Merkmalsversion ${m.featuresVersion} passt nicht zum Spiel (${FEATURES_VERSION}), bitte neu trainieren`;
+  }
   if (!Array.isArray(m.features) || m.features.length === 0) return 'keine Merkmale';
   const unknown = m.features.find((f) => !FEATURE_NAMES.includes(f));
   if (unknown !== undefined) return `unbekanntes Merkmal "${unknown}"`;
@@ -93,7 +99,7 @@ function sample(probs, temperature, r) {
   return argmax(probs);
 }
 
-function createMlpPolicy(model, { temperature = 0.5, greedy = false, label = 'Modell' } = {}) {
+function createMlpPolicy(model, { temperature = MIRROR_TEMPERATURE, greedy = false, label = 'Modell' } = {}) {
   const idx = model.features.map((f) => FEATURE_NAMES.indexOf(f));
   const std = model.std.map((s) => (Math.abs(s) < 1e-8 ? 1 : s));
   return {
@@ -107,4 +113,4 @@ function createMlpPolicy(model, { temperature = 0.5, greedy = false, label = 'Mo
   };
 }
 
-module.exports = { loadModel, createMlpPolicy, forward, validateModel };
+module.exports = { loadModel, createMlpPolicy, forward, validateModel, MIRROR_TEMPERATURE };

@@ -6,8 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tankml.config import MODELS_DIR, OWNER_NAME, RECORDINGS_DIR  # noqa: E402
-from tankml.evaluate import build_progress, tournament, write_progress  # noqa: E402
-from tankml.export import load_exported  # noqa: E402
+from tankml.evaluate import build_progress, tournament, tournament_entrants, write_progress  # noqa: E402
 from tankml.io import load_all  # noqa: E402
 from tankml.sim import SimulatorPool  # noqa: E402
 
@@ -23,16 +22,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     models = Path(args.models_dir)
-    entrants = {'rookie': {'policy': 'rules', 'level': 'rookie'}, 'soldier': {'policy': 'rules', 'level': 'soldier'}}
-    for name in ('mirror', 'elite'):
-        path = models / f'{name}.json'
-        if path.is_file():
-            try:
-                entrants[name] = {'policy': 'mlp', 'model': load_exported(path), 'greedy': True}
-            except (ValueError, OSError) as err:
-                print(f'Warnung: {path} nicht lesbar ({err}), {name} wird übersprungen.', file=sys.stderr)
-        else:
-            print(f'Hinweis: {path} fehlt, {name} nimmt nicht am Turnier teil.')
+    entrants, notes = tournament_entrants(models)   # Mirror wie im Spiel mit Temperatur, Elite greedy
+    for note in notes:
+        print(note, file=sys.stderr if note.startswith('Warnung') else sys.stdout)
     recs, _ = load_all(args.recordings)
     try:
         with SimulatorPool(args.workers) as pool:
