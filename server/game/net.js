@@ -24,6 +24,7 @@ function startMessage(game) {
       mineRadius: C.MINE_RADIUS,
       cloakDuration: C.CLOAK_DURATION,
       tickRate: C.TICK_RATE,
+      survivalLives: C.SURVIVAL_LIVES,
     },
   };
 }
@@ -70,7 +71,7 @@ function stateFor(game, viewerId) {
     if (friendly(mn.owner, mn.team)) m.push([mn.id, r1(mn.x), r1(mn.y), 1]);
     else if (vAlive && Math.hypot(mn.x - viewer.x, mn.y - viewer.y) <= C.MINE_SHIMMER_DIST) m.push([mn.id, r1(mn.x), r1(mn.y), 2]);
   }
-  return {
+  const msg = {
     t: 's',
     st: Math.round(t * 1000),
     tl: game.timeLimit !== null ? r1(Math.max(0, game.timeLimit - t)) : null,
@@ -80,6 +81,10 @@ function stateFor(game, viewerId) {
     m,
     ev: game.events,
   };
+  if (game.sv) {
+    msg.sv = { wave: game.sv.wave, lives: game.sv.lives, nextIn: game.sv.breakUntil === null ? 0 : r1(Math.max(0, game.sv.breakUntil - t)) };
+  }
+  return msg;
 }
 
 module.exports = { startMessage, scoresMessage, stateFor };

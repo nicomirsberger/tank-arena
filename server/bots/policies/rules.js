@@ -176,6 +176,8 @@ function createRulesPolicy({ reactionMs, aimNoise, fireMaxError, bounceShots, do
           move = Math.abs(err) < 1.2 ? 1 : 0;
         }
       }
+      // Rückwärts + Feuer legt bei Minenvorrat eine Mine (kein Schuss): dann lieber nicht feuern
+      if (move === 2 && latest.self.mines > 0) fire = false;
       return { action: action(turn, move, fire), label: 'Regeln' };
     },
   };

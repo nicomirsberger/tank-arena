@@ -4,6 +4,9 @@ const { Game } = require('../../server/game');
 const { mulberry32 } = require('../../server/util/rng');
 const { BotController } = require('../../server/bots/BotController');
 const { createPolicy, availableLevels } = require('../../server/bots/levels');
+const C = require('../../server/constants');
+const { buildView } = require('../../server/bots/view');
+const { actionToBits } = require('../../server/bots/actions');
 
 function makeGame(seed, settings = {}, swap = false) {
   const players = [
@@ -82,4 +85,27 @@ test('soldier beats rookie; bot input stays within 5 bits', () => {
     rookie += k.rookie;
   }
   assert.ok(soldier > rookie * 1.5, `soldier ${soldier} vs rookie ${rookie}`);
+});
+
+test('rules: never reverses with fire while holding mines', () => {
+  // Gegner direkt vor dem Bot, sehr nah (< 140 px): Regeln wollen rückwärts und feuern
+  const decideWith = (mines) => {
+    const g = makeGame(1);
+    g.walls.length = 0;
+    g.map.grid.forEach((row) => row.fill(0));
+    Object.assign(g.tanks.get(1), { x: 600, y: 450, angle: 0, mines, lastShot: -10 });
+    Object.assign(g.tanks.get(2), { x: 700, y: 450, angle: 0, protectedUntil: 0 });
+    const policy = createPolicy('soldier', { rng: mulberry32(1) });
+    const view = buildView(g, 1);
+    let seen = false;
+    for (let i = 0; i < 30; i++) {
+      const { action } = policy.decide(view, null, () => 0.5);
+      const bits = actionToBits(action);
+      if (mines > 0) assert.ok(!((bits & C.KEY_DOWN) && (bits & C.KEY_FIRE)), 'back+fire mit Minen');
+      else if ((bits & C.KEY_DOWN) && (bits & C.KEY_FIRE)) seen = true;
+    }
+    return seen;
+  };
+  assert.ok(decideWith(0), 'ohne Minen darf rückwärts gefeuert werden');
+  decideWith(3);
 });

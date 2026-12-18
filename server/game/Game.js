@@ -26,6 +26,8 @@ const { updatePowerups } = require('./powerups');
 const { updateMines } = require('./mines');
 const { buildResult } = require('./scoring');
 const { startMessage, scoresMessage, stateFor } = require('./net');
+const { createBotController } = require('../bots/factory');
+const { mulberry32 } = require('../util/rng');
 
 class Game {
   /**
@@ -36,12 +38,16 @@ class Game {
    * @param {(result:object)=>void} opts.onEnd
    * @param {Function} [opts.rng]
    * @param {(buildFor:(viewerId:number|null)=>object)=>void} [opts.sendState]
+   * @param {object} [opts.models] geladene Bot-Modelle (für Überlebensmodus-Wellen)
+   * @param {(game:Game, tank:object)=>{tick:Function}} [opts.botFactory] erzeugt den Controller eines Wellen-Bots
    */
-  constructor({ players, settings, broadcast, onEnd, rng = Math.random, sendState }) {
+  constructor({ players, settings, broadcast, onEnd, rng = Math.random, sendState, models = {}, botFactory }) {
     this.settings = settings;
     this.broadcast = broadcast;
     this.onEnd = onEnd;
     this.rng = rng;
+    this.models = models;
+    this.botFactory = botFactory || ((game, tank) => createBotController(game, tank, mulberry32(Math.floor(game.rng() * 2 ** 32))));
     this.sendStateFn = sendState || ((buildFor) => this.broadcast(buildFor(null), true));
     this.mode = getMode(settings.mode);
     this.map = generateMap(rng);
@@ -64,37 +70,52 @@ class Game {
     this.controllers = [];
     this.listeners = new Map();
 
-    for (const p of players) {
-      this.tanks.set(p.id, {
-        id: p.id,
-        name: p.name,
-        colorIndex: p.colorIndex,
-        team: p.team,
-        kind: p.kind || 'human',
-        level: p.level,
-        x: 0,
-        y: 0,
-        angle: 0,
-        alive: true,
-        connected: true,
-        moving: false,
-        input: 0,
-        lastShot: -10,
-        respawnAt: 0,
-        protectedUntil: 0,
-        shieldUntil: 0,
-        rapidUntil: 0,
-        speedUntil: 0,
-        ricochetUntil: 0,
-        cloakUntil: 0,
-        revealedUntil: 0,
-        mines: 0,
-        kills: 0,
-        deaths: 0,
-      });
-    }
+    for (const p of players) this.addTank(p);
     this.mode.setup(this);
     this.mode.initialSpawn(this);
+  }
+
+  /** Legt einen Panzer an (Startspieler, Wellen-Bots im Überlebensmodus, Tests). Position setzt der Aufrufer. */
+  addTank(p) {
+    const tank = {
+      id: p.id,
+      name: p.name,
+      colorIndex: p.colorIndex,
+      team: p.team,
+      kind: p.kind || 'human',
+      level: p.level,
+      x: 0,
+      y: 0,
+      angle: 0,
+      alive: true,
+      connected: true,
+      moving: false,
+      input: 0,
+      lastShot: -10,
+      respawnAt: 0,
+      protectedUntil: 0,
+      shieldUntil: 0,
+      rapidUntil: 0,
+      speedUntil: 0,
+      ricochetUntil: 0,
+      cloakUntil: 0,
+      revealedUntil: 0,
+      mines: 0,
+      kills: 0,
+      deaths: 0,
+    };
+    this.tanks.set(tank.id, tank);
+    this.scoresDirty = true;
+    return tank;
+  }
+
+  /** Entfernt einen Panzer samt Kugeln, Minen und Controller vollständig (Wellen-Bots). */
+  deleteTank(id) {
+    this.tanks.delete(id);
+    this.bullets = this.bullets.filter((b) => b.owner !== id);
+    this.mines = this.mines.filter((m) => m.owner !== id);
+    this.controllers = this.controllers.filter((c) => c.tankId !== id);
+    this.scoresDirty = true;
   }
 
   // ------------------------------------------------------------------ Ereignisse & Steuerung

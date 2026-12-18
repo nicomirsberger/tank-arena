@@ -78,6 +78,7 @@
             <button type="button" id="btn-add-bot" class="btn ghost small">+ Bot</button>
             <select id="bot-level" class="bot-select" aria-label="Stufe des neuen Bots"></select>
           </div>
+          <p id="bot-survival-hint" class="hint hidden">Im Überlebensmodus kommen die Bots in Wellen.</p>
           <h3>Deine Farbe</h3>
           <div id="palette" class="palette"></div>
         </div>
@@ -88,16 +89,18 @@
             <div class="segmented" id="seg-mode">
               <button type="button" data-v="ffa">Alle gegen alle</button>
               <button type="button" data-v="teams">2 Teams</button>
+              <button type="button" data-v="survival">Überleben</button>
             </div>
           </div>
-          <div class="setting">
+          <p id="survival-hint" class="hint hidden">Überlebe so viele Wellen wie möglich.</p>
+          <div class="setting" id="set-wintype">
             <span class="field-label">Siegbedingung</span>
             <div class="segmented" id="seg-wintype">
               <button type="button" data-v="kills">Abschüsse</button>
               <button type="button" data-v="time">Zeitlimit</button>
             </div>
           </div>
-          <div class="setting">
+          <div class="setting" id="set-value">
             <span class="field-label" id="value-label">Abschüsse bis zum Sieg</span>
             <div class="chips" id="chips-value"></div>
           </div>

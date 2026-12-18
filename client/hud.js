@@ -29,7 +29,14 @@ window.TankGame = window.TankGame || {};
     // Zeit / Ziel
     let status;
     let urgent = false;
-    if (S.meta.winType === 'time') {
+    if (S.meta.mode === 'survival') {
+      const sv = S.sv;
+      const max = S.meta.consts.survivalLives || 3;
+      const lives = sv && sv.lives[S.myId] !== undefined ? sv.lives[S.myId] : max;
+      const hearts = '♥'.repeat(lives) + '<span class="lost">' + '♥'.repeat(Math.max(0, max - lives)) + '</span>';
+      status = `<span class="lbl">Welle</span> ${sv ? sv.wave : 1} <span class="hearts" aria-label="${lives} Leben">${hearts}</span>`;
+      if (sv && sv.nextIn > 0) status += ` <span class="lbl">Nächste in</span> ${Math.ceil(sv.nextIn)} s`;
+    } else if (S.meta.winType === 'time') {
       const tl = rs && rs.tl !== null && rs.tl !== undefined ? rs.tl : S.meta.target * 60;
       const sec = Math.ceil(tl);
       status = `<span class="lbl">Zeit</span> ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -68,7 +75,10 @@ window.TankGame = window.TankGame || {};
     });
 
     // Respawn-Hinweis
-    if (me && !me.alive && !S.ended) {
+    if (me && !me.alive && !S.ended && S.meta.mode === 'survival' && S.sv && S.sv.lives[S.myId] === 0) {
+      S.hudEl.respawn.innerHTML = `<div class="big">Ausgeschieden</div><div class="small">Du schaust den anderen zu</div>`;
+      S.hudEl.respawn.classList.remove('hidden');
+    } else if (me && !me.alive && !S.ended) {
       const killer = S.lastKiller && S.lastKiller !== S.myId ? nameOf(S.lastKiller) : null;
       S.hudEl.respawn.innerHTML = `<div class="big">${killer ? 'Abgeschossen von ' + escapeHtml(killer) : 'Abgeschossen'}</div>
         <div class="small">Respawn in ${Math.max(0, me.respawn).toFixed(1)} s</div>`;
@@ -80,7 +90,8 @@ window.TankGame = window.TankGame || {};
 
   function renderScores(changed) {
     if (!S.hudEl.scores) return;
-    const list = [...S.infoById.values()].map((p) => ({ ...p, ...(S.scores.get(p.id) || { kills: 0, deaths: 0, connected: true }) }));
+    const survival = S.meta.mode === 'survival';
+    const list = [...S.infoById.values()].filter((p) => !survival || p.kind !== 'bot').map((p) => ({ ...p, ...(S.scores.get(p.id) || { kills: 0, deaths: 0, connected: true }) }));
     list.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.name.localeCompare(b.name));
     const chip = (p) => {
       const teamHex = S.meta.mode === 'teams' && p.team !== null ? S.meta.teams[p.team].hex : null;

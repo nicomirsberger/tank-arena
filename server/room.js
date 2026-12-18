@@ -208,6 +208,9 @@ class Room {
   }
 
   addBot(ws, level) {
+    if (this.settings.mode === 'survival') {
+      return send(ws, { t: 'error', msg: 'Im Überlebensmodus kommen die Bots in Wellen.' });
+    }
     if (!this.validLevel(ws, level)) return;
     if (this.players.size >= C.MAX_PLAYERS) {
       return send(ws, { t: 'error', msg: 'Die Lobby ist voll (maximal 8 Spieler).' });
@@ -255,7 +258,7 @@ class Room {
   changeSettings(msg) {
     const s = this.settings;
     const oldMode = s.mode;
-    if (msg.mode === 'ffa' || msg.mode === 'teams') s.mode = msg.mode;
+    if (msg.mode === 'ffa' || msg.mode === 'teams' || msg.mode === 'survival') s.mode = msg.mode;
     if (msg.winType === 'kills' || msg.winType === 'time') s.winType = msg.winType;
     if (C.KILL_OPTIONS.includes(msg.kills)) s.kills = msg.kills;
     if (C.TIME_OPTIONS.includes(msg.minutes)) s.minutes = msg.minutes;
@@ -358,7 +361,9 @@ class Room {
       return send(ws, { t: 'error', msg: `Zum Starten werden mindestens ${mode.minPlayers} Spieler benötigt.` });
     }
     if (this.settings.mode === 'teams') this.balanceTeams();
-    const players = [...this.players.values()].map((p) => ({
+    // Im Überlebensmodus kommen die Bots in Wellen: Lobby-Bots bleiben außen vor
+    const survival = this.settings.mode === 'survival';
+    const players = [...this.players.values()].filter((p) => !survival || p.kind === 'human').map((p) => ({
       id: p.id, name: p.name, colorIndex: p.colorIndex, team: this.settings.mode === 'teams' ? p.team : null,
       kind: p.kind, level: p.level,
     }));
@@ -368,8 +373,9 @@ class Room {
       broadcast: (msg, isState) => this.broadcastPlayers(msg, isState),
       onEnd: (result) => this.endGame(result),
       sendState: (buildFor) => this.sendStates(buildFor),
+      models: this.models,
     });
-    for (const p of this.bots()) {
+    for (const p of survival ? [] : this.bots()) {
       const policy = createPolicy(p.level, { models: this.models, rng: mulberry32((Math.random() * 2 ** 32) >>> 0) });
       this.game.addController(new BotController({ tankId: p.id, policy, decideEvery: C.BOT_DECIDE_EVERY }));
     }

@@ -630,7 +630,10 @@ test('Bots: Solo-Spiel, Rechte, nicht trainierte Stufe, Lobby-Limit, Ende ohne M
     return p && Math.hypot(p[0] - p0[0], p[1] - p0[1]) > 5;
   }, 3000, 'Bot bewegt sich');
   assert.ok(moved);
-  await host.waitEvent('shot', (e) => e[1] === botInfo.id, 8000);
+  // Sichtlinie herstellen (sonst hängt der Schuss vom Zufall ab), großzügiges Timeout
+  const shot = host.waitEvent('shot', (e) => e[1] === botInfo.id, 20000);
+  lineUp(env.srv.room.game, botInfo.id, host.id);
+  await shot;
   await teardown(env);
 
   // Lobby-Limit: 7 Menschen + 1 Bot, 9. Mensch ersetzt den Bot; 8 Menschen: kein Bot
@@ -697,6 +700,37 @@ test('Bots: Solo-Spiel, Rechte, nicht trainierte Stufe, Lobby-Limit, Ende ohne M
   assert.strictEqual(env.srv.room.game, null);
   assert.strictEqual(env.srv.room.bots().length, 0, 'Bots nach Abgang verworfen');
   env.bots.shift();
+  await teardown(env);
+});
+
+test('Überleben: 1 Mensch startet ohne Lobby-Bots, Wellen-Bots, sv im Zustand, Ende mit Welle', async () => {
+  const env = await setup(1);
+  const [host] = env.bots;
+  host.send({ t: 'settings', mode: 'survival' });
+  const lob = await host.wait((m) => m.t === 'lobby' && m.settings.mode === 'survival', 2000, 'Modus Überleben');
+  assert.strictEqual(lob.minPlayers, 1);
+  host.send({ t: 'addBot', level: 'rookie' });
+  const err = await host.wait((m) => m.t === 'error', 2000, 'Bot abgelehnt');
+  assert.strictEqual(err.msg, 'Im Überlebensmodus kommen die Bots in Wellen.');
+  const [sm] = await startGame(env);
+  assert.strictEqual(sm.mode, 'survival');
+  assert.strictEqual(sm.players.length, 3, '1 Mensch + 2 Wellen-Bots');
+  assert.strictEqual(sm.players.filter((p) => p.kind === 'bot').length, 2);
+  const st = await host.wait((m) => m.t === 's' && m.sv, 2000, 'sv');
+  assert.strictEqual(st.sv.wave, 1);
+  assert.strictEqual(st.sv.lives[host.id], 3);
+  assert.strictEqual(st.tl, null);
+  // Alle Leben verbrauchen -> Ende mit Wellen
+  const game = env.srv.room.game;
+  const end = host.wait((m) => m.t === 'end', 4000, 'Ende');
+  const me = game.tanks.get(host.id);
+  const killer = [...game.tanks.values()].find((t) => t.kind === 'bot');
+  const { kill } = require('../server/game/bullets');
+  for (let i = 0; i < 3; i++) { me.protectedUntil = 0; kill(game, me, killer); me.alive = true; }
+  const r = await end;
+  assert.strictEqual(r.reason, 'survival');
+  assert.strictEqual(r.waves, 1);
+  assert.deepStrictEqual(r.ranking.map((x) => x.id), [host.id]);
   await teardown(env);
 });
 

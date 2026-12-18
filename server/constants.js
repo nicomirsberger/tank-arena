@@ -64,6 +64,10 @@ module.exports = {
   BOT_LEVEL_LABELS: { rookie: 'Rookie', soldier: 'Soldat', mirror: 'Spiegel', elite: 'Elite', adaptive: 'Adaptiv' },
   BOT_DECIDE_EVERY: 6,    // Bots entscheiden alle 6 Ticks (100 ms)
 
+  // Überlebensmodus
+  SURVIVAL_LIVES: 3,
+  SURVIVAL_BREAK: 5,      // Sekunden Pause zwischen den Wellen
+
   // Lobby
   MAX_PLAYERS: 8,
   NAME_MAX: 16,

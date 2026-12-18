@@ -43,6 +43,7 @@
     S.tagCache = new Map();
     S.teamScores = [0, 0];
     S.lastKiller = null;
+    S.sv = null;
     S.keysDown = {};
     S.lastMask = 0;
     S.ended = false;

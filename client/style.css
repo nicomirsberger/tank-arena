@@ -417,3 +417,7 @@ kbd {
   opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Überlebensmodus */
+.hud-status .hearts { color: #ff5d6c; letter-spacing: 0.1em; margin-left: 6px; }
+.hud-status .hearts .lost { color: rgba(255, 255, 255, 0.2); }

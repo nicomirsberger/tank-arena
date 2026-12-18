@@ -25,12 +25,22 @@ window.TankGame = window.TankGame || {};
     s.pm = new Map(s.p.map((e) => [e[0], e]));
     s.bm = new Map(s.b.map((e) => [e[0], e]));
     s.done = false;
+    S.sv = s.sv || null;
+    // Neue Wellen-Bots müssen sofort bekannt sein (Farbe/Name), nicht erst bei der verzögerten Ereignisverarbeitung
+    for (const ev of s.ev) if (ev[0] === 'join') addPlayer(ev);
     S.snaps.push(s);
     S.latest = s;
     if (S.snaps.length > 90) {
       const old = S.snaps.shift();
       if (!old.done) processEvents(old);
     }
+  }
+
+  function addPlayer([, id, name, colorIndex, team, kind]) {
+    if (S.infoById.has(id)) return;
+    S.infoById.set(id, { id, name, colorIndex, team, kind, hex: S.meta.colors[colorIndex].hex });
+    S.scores.set(id, { kills: 0, deaths: 0, connected: true });
+    renderScores();
   }
 
   function onScores(msg) {
@@ -97,6 +107,9 @@ window.TankGame = window.TankGame || {};
       const [, id, x, y] = ev;
       ring(x, y, colorOf(id), 60, 22, 0.45, 3);
       glow(x, y, colorOf(id), 90, 0.5);
+    } else if (type === 'wave') {
+      const [, n, secs] = ev;
+      addFeedHtml(`Welle geschafft! Welle ${n} beginnt in ${secs} s`, false);
     } else if (type === 'leave') {
       const [, id, x, y] = ev;
       smoke(x, y, 8, 1.2);

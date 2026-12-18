@@ -221,13 +221,15 @@
       }
       html += `<li class="${p.id === state.myId ? 'me' : ''}"><span class="dot" style="--c:${c}"></span><span class="name">${escapeHtml(p.name)}</span>${badges.join('')}${controls}</li>`;
     }
-    if (L.players.length < 2) html += '<li class="empty-slot">Warte auf weitere Spieler oder füge einen Bot hinzu …</li>';
+    if (L.players.length < 2 && s.mode !== 'survival') html += '<li class="empty-slot">Warte auf weitere Spieler oder füge einen Bot hinzu …</li>';
     $('#player-list').innerHTML = html;
 
     // Bot hinzufügen (nur Host)
     const botBox = $('#bot-add');
-    botBox.classList.toggle('hidden', !host);
-    if (host) {
+    const survival = s.mode === 'survival';
+    botBox.classList.toggle('hidden', !host || survival);
+    $('#bot-survival-hint').classList.toggle('hidden', !survival);
+    if (host && !survival) {
       const sel = $('#bot-level');
       const keep = sel.value;
       sel.innerHTML = botOptions(L, keep || 'rookie');
@@ -251,6 +253,9 @@
     $('#host-lock').classList.toggle('hidden', host);
     setSegment('#seg-mode', s.mode, host);
     setSegment('#seg-wintype', s.winType, host);
+    $('#set-wintype').classList.toggle('hidden', survival);
+    $('#set-value').classList.toggle('hidden', survival);
+    $('#survival-hint').classList.toggle('hidden', !survival);
     const isKills = s.winType === 'kills';
     $('#value-label').textContent = isKills ? 'Abschüsse bis zum Sieg' : 'Zeitlimit';
     const opts = isKills ? L.killOptions : L.timeOptions;
@@ -346,7 +351,9 @@
     const title = $('#results-title');
     const nameOf = (id) => (r.ranking.find((p) => p.id === id) || {}).name || '?';
 
-    if (r.winner.type === 'player') {
+    if (r.winner.type === 'survival') {
+      title.textContent = `Welle ${r.waves} erreicht`;
+    } else if (r.winner.type === 'player') {
       const w = r.ranking.find((p) => p.id === r.winner.id);
       title.innerHTML = `<span style="color:${colors[w.colorIndex].hex}">${escapeHtml(w.name)}</span> gewinnt!`;
     } else if (r.winner.type === 'team') {
@@ -359,7 +366,8 @@
     }
 
     let sub = '';
-    if (r.reason === 'players') sub = 'Die Partie wurde beendet, weil zu wenige Spieler übrig sind.';
+    if (r.reason === 'survival') sub = 'Alle Panzer sind ausgeschieden.';
+    else if (r.reason === 'players') sub = 'Die Partie wurde beendet, weil zu wenige Spieler übrig sind.';
     else if (r.reason === 'time') sub = 'Die Zeit ist abgelaufen.';
     else sub = 'Das Abschussziel wurde erreicht.';
     if (r.winner.type === 'draw' && r.winner.ids) sub += ' Gleichstand zwischen ' + r.winner.ids.map((id) => nameOf(id)).join(', ') + '.';
