@@ -15,11 +15,17 @@ window.TankGame = window.TankGame || {};
       { key: 'shield', label: 'Schild', color: '#5ac8fa' },
       { key: 'rapid', label: 'Schnellfeuer', color: '#ff7a45' },
       { key: 'speed', label: 'Tempo', color: '#a3e635' },
+      { key: 'ricochet', label: 'Abprall', color: '#c084fc' },
+      { key: 'mine', label: 'Minen', color: '#fbbf24' },
+      { key: 'cloak', label: 'Tarnung', color: '#94a3b8' },
     ],
     PU_SVG: {
       shield: '<path d="M0-9 7.5-6 7 1.5Q5.5 6.5 0 9.5-5.5 6.5-7 1.5L-7.5-6Z" fill="currentColor"/>',
       rapid: '<rect x="-8" y="-6" width="4" height="12" rx="2" fill="currentColor"/><rect x="-2" y="-6" width="4" height="12" rx="2" fill="currentColor"/><rect x="4" y="-6" width="4" height="12" rx="2" fill="currentColor"/>',
       speed: '<path d="M2-10-6 1h5.5L-2 10 6-2H.5Z" fill="currentColor"/>',
+      ricochet: '<path d="M-8 7-3-6 3 6 8-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
+      mine: '<circle r="5.5" fill="currentColor"/><path d="M0-9V9M-9 0H9M-6.5-6.5 6.5 6.5M-6.5 6.5 6.5-6.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+      cloak: '<path d="M0-9Q-8-9-8-1V9L-4 6 0 9 4 6 8 9V-1Q8-9 0-9Z" fill="currentColor" fill-opacity="0.45" stroke="currentColor" stroke-width="1.6"/><circle cx="-3" cy="-2" r="1.6" fill="currentColor"/><circle cx="3" cy="-2" r="1.6" fill="currentColor"/>',
     },
   };
 

@@ -2,6 +2,7 @@
 const C = require('../constants');
 const { r1, clamp, normalizeAngle } = require('./util');
 const { tryFire } = require('./bullets');
+const { dropMine } = require('./mines');
 
 function updateTank(game, tank, dt) {
   const k = tank.input;
@@ -19,7 +20,10 @@ function updateTank(game, tank, dt) {
     collideWalls(game, tank);
   }
   tank.moving = move !== 0 || turn !== 0;
-  if (k & C.KEY_FIRE) tryFire(game, tank);
+  if (k & C.KEY_FIRE) {
+    if ((k & C.KEY_DOWN) && tank.mines > 0) dropMine(game, tank);
+    else tryFire(game, tank);
+  }
 }
 
 /** Schiebt einen Panzer aus Wänden und Arenarand heraus. */
@@ -119,6 +123,8 @@ function respawn(game, tank) {
   tank.shieldUntil = 0;
   tank.rapidUntil = 0;
   tank.speedUntil = 0;
+  tank.ricochetUntil = tank.cloakUntil = tank.revealedUntil = 0;
+  tank.mines = 0;
   tank.lastShot = game.time - 10;
   game.events.push(['spawn', tank.id, r1(tank.x), r1(tank.y)]);
   game.emit('spawn', tank);

@@ -120,3 +120,18 @@ test('BotController: toter Panzer bekommt Eingabe 0 und keine Entscheidung', () 
   assert.strictEqual(g.tanks.get(1).input, 0);
   assert.strictEqual(decided, 0);
 });
+
+test('Merkmale: Zielt-auf-mich, Gegnerschild, eigene Minen, Power-up-Typen aus Konstanten', () => {
+  const g = makeGame(5);
+  g.walls.length = 0;
+  const me = g.tanks.get(1);
+  const en = g.tanks.get(2);
+  Object.assign(me, { x: 400, y: 450, angle: 0, mines: 3 });
+  Object.assign(en, { x: 800, y: 450, angle: Math.PI, shieldUntil: g.time + 5 });
+  const f = extractFeatures(buildView(g, 1));
+  const at = (name) => f[FEATURE_NAMES.indexOf(name)];
+  assert.ok(Math.abs(at('enemy0_aiming') - 1) < 1e-6);
+  assert.strictEqual(at('enemy0_shield'), 1);
+  assert.strictEqual(at('self_mines'), 1);
+  assert.strictEqual(FEATURE_NAMES.filter((n) => n.startsWith('powerup_is_')).length, C.POWERUP_TYPES.length);
+});

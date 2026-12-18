@@ -46,17 +46,24 @@ window.TankGame = window.TankGame || {};
 
     const me = rs.tanks.find((t) => t.id === S.myId);
     // Power-up-Anzeige
-    const vals = me && me.alive ? [me.shield, me.rapid, me.speed] : [0, 0, 0];
+    const vals = me && me.alive ? [me.shield, me.rapid, me.speed, me.ricochet, me.mines, me.cloak] : [0, 0, 0, 0, 0, 0];
     const dur = S.meta.consts.powerupDuration;
+    const cloakDur = S.meta.consts.cloakDuration || 5;
+    const MINE_MAX = 3;
     S.hudEl.pu.forEach((p, i) => {
       const v = vals[i];
-      const key = Math.round(v * 10);
+      const key = i === 4 ? v : Math.round(v * 10);
       if (key === p.last) return;
       p.last = key;
       p.el.classList.toggle('hidden', v <= 0);
       if (v > 0) {
-        p.sec.textContent = v.toFixed(1) + ' s';
-        p.bar.style.width = Math.min(100, (v / dur) * 100) + '%';
+        if (i === 4) { // Minen: Anzahl statt Zeit
+          p.sec.textContent = v + '×';
+          p.bar.style.width = Math.min(100, (v / MINE_MAX) * 100) + '%';
+        } else {
+          p.sec.textContent = v.toFixed(1) + ' s';
+          p.bar.style.width = Math.min(100, (v / (i === 5 ? cloakDur : dur)) * 100) + '%';
+        }
       }
     });
 

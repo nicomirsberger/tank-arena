@@ -226,6 +226,7 @@ window.TankGame = window.TankGame || {};
     drawParticles(g, 'under');
 
     for (const u of rs.powerups) drawPowerup(g, u, time, now);
+    for (const m of rs.mines) drawMine(g, m, time);
 
     // Tempo-Spur
     for (const tk of rs.tanks) {
@@ -290,7 +291,10 @@ window.TankGame = window.TankGame || {};
     g.translate(tk.x, tk.y);
 
     // Spawnschutz: Blinken
-    if (tk.prot) g.globalAlpha = Math.sin(time * 22) > 0 ? 1 : 0.35;
+    // Tarnung: eigener/Team-Panzer nur halb sichtbar
+    let alpha = tk.cloaked ? 0.4 : 1;
+    if (tk.prot && Math.sin(time * 22) <= 0) alpha *= 0.35;
+    g.globalAlpha = alpha;
 
     // Teamring unter dem Panzer
     if (teamHex) {
@@ -429,6 +433,20 @@ window.TankGame = window.TankGame || {};
       g.setLineDash([]);
       g.restore();
     }
+    // Abprall: gepunkteter Ring
+    if (tk.ricochet > 0) {
+      g.save();
+      g.translate(tk.x, tk.y);
+      g.rotate(-time * 2);
+      g.strokeStyle = 'rgba(192,132,252,0.85)';
+      g.lineWidth = 2;
+      g.setLineDash([2, 6]);
+      g.beginPath();
+      g.arc(0, 0, R + 9, 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+      g.restore();
+    }
     // Schnellfeuer: rotierender Bogen
     if (tk.rapid > 0) {
       g.save();
@@ -488,6 +506,37 @@ window.TankGame = window.TankGame || {};
     }
   }
 
+  /** Mine: flag 1 = eigene/Team (kleine Scheibe), 2 = fremde in der Nähe (schwaches Flimmern). */
+  function drawMine(g, m, time) {
+    const [id, x, y, flag] = m;
+    const R = S.meta.consts.mineRadius || 10;
+    g.save();
+    g.translate(x, y);
+    if (flag === 1) {
+      g.fillStyle = 'rgba(14,18,28,0.9)';
+      g.strokeStyle = '#fbbf24';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(0, 0, R * 0.7, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#fbbf24';
+      g.globalAlpha = 0.6 + 0.4 * Math.sin(time * 5 + id);
+      g.beginPath();
+      g.arc(0, 0, 2.5, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      g.globalAlpha = 0.12 + 0.1 * Math.sin(time * 9 + id * 1.7);
+      g.strokeStyle = '#fbbf24';
+      g.lineWidth = 1.5;
+      g.setLineDash([3, 4]);
+      g.beginPath();
+      g.arc(0, 0, R * 0.8, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.restore();
+  }
+
   function drawPowerup(g, u, time, now) {
     const [id, x, y, ti] = u;
     const info = PU_INFO[ti];
@@ -535,6 +584,23 @@ window.TankGame = window.TankGame || {};
       g.lineTo(-7.5, -6); g.closePath();
     } else if (info.key === 'rapid') {
       for (const bx of [-8, -2, 4]) roundRect(g, bx, -6, 4, 12, 2);
+    } else if (info.key === 'ricochet') {
+      g.moveTo(-8, 7); g.lineTo(-3, -6); g.lineTo(3, 6); g.lineTo(8, -7);
+      g.strokeStyle = info.color; g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.stroke();
+      g.beginPath();
+    } else if (info.key === 'mine') {
+      g.arc(0, 0, 5.5, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = info.color; g.lineWidth = 2; g.lineCap = 'round';
+      g.beginPath();
+      for (const [ax, ay] of [[0, -9], [0, 9], [-9, 0], [9, 0]]) { g.moveTo(0, 0); g.lineTo(ax, ay); }
+      g.stroke();
+      g.beginPath();
+    } else if (info.key === 'cloak') {
+      g.moveTo(0, -9); g.quadraticCurveTo(-8, -9, -8, -1); g.lineTo(-8, 9); g.lineTo(-4, 6);
+      g.lineTo(0, 9); g.lineTo(4, 6); g.lineTo(8, 9); g.lineTo(8, -1); g.quadraticCurveTo(8, -9, 0, -9);
+      g.globalAlpha = 0.5;
     } else {
       g.moveTo(2, -10); g.lineTo(-6, 1); g.lineTo(-0.5, 1); g.lineTo(-2, 10);
       g.lineTo(6, -2); g.lineTo(0.5, -2); g.closePath();

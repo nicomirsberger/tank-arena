@@ -36,6 +36,7 @@ function firstKillTick(level, seed) {
 
 function duel(seed, soldierId, checkBits) {
   const g = makeGame(seed, { winType: 'time', minutes: 1 });
+  g.nextPowerupAt = Infinity; // Fertigkeitsvergleich ohne zufällige Power-ups
   const rookieId = 3 - soldierId;
   g.addController(new BotController({ tankId: soldierId, policy: createPolicy('soldier') }));
   g.addController(new BotController({ tankId: rookieId, policy: createPolicy('rookie') }));

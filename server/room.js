@@ -333,6 +333,15 @@ class Room {
     }
   }
 
+  /** Zustand pro Spieler gefiltert senden (getarnte Gegner, fremde Minen). */
+  sendStates(buildFor) {
+    for (const p of this.players.values()) {
+      if (!p.ws) continue;
+      if (p.ws.bufferedAmount > 256 * 1024) continue;
+      send(p.ws, JSON.stringify(buildFor(p.id)));
+    }
+  }
+
   /** Phase setzen und auch wartende (noch nicht beigetretene) Clients informieren. */
   setPhase(phase) {
     this.phase = phase;
@@ -358,6 +367,7 @@ class Room {
       settings: { ...this.settings },
       broadcast: (msg, isState) => this.broadcastPlayers(msg, isState),
       onEnd: (result) => this.endGame(result),
+      sendState: (buildFor) => this.sendStates(buildFor),
     });
     for (const p of this.bots()) {
       const policy = createPolicy(p.level, { models: this.models, rng: mulberry32((Math.random() * 2 ** 32) >>> 0) });

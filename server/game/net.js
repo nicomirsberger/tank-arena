@@ -21,6 +21,8 @@ function startMessage(game) {
       bulletRadius: C.BULLET_RADIUS,
       powerupDuration: C.POWERUP_DURATION,
       respawnTime: C.RESPAWN_TIME,
+      mineRadius: C.MINE_RADIUS,
+      cloakDuration: C.CLOAK_DURATION,
       tickRate: C.TICK_RATE,
     },
   };
@@ -34,20 +36,39 @@ function scoresMessage(game) {
   };
 }
 
-/** Zustandsnachricht für einen Betrachter (viewerId null = alle sehen dasselbe). */
-function stateFor(game, viewerId) { // eslint-disable-line no-unused-vars
+/**
+ * Zustandsnachricht für einen Betrachter. viewerId null = allwissend (Tests, Aufzeichnung);
+ * sonst fehlen getarnte Gegner, und fremde Minen erscheinen nur in der Nähe als Flimmern.
+ */
+function stateFor(game, viewerId) {
   const t = game.time;
+  const all = viewerId === null || viewerId === undefined;
+  const viewer = all ? null : game.tanks.get(viewerId);
+  const teamed = !!viewer && viewer.team !== null && viewer.team !== undefined;
+  const friendly = (owner, team) => all || owner === viewerId || (teamed && team === viewer.team);
   const p = [];
   for (const tk of game.tanks.values()) {
     if (!tk.connected) continue;
-    const flags = (tk.alive ? 1 : 0) | (t < tk.protectedUntil ? 2 : 0) | (tk.moving && tk.alive ? 4 : 0);
+    const mine = friendly(tk.id, tk.team);
+    const cloaked = tk.alive && t < tk.cloakUntil && t >= tk.revealedUntil;
+    if (cloaked && !mine) continue;
+    const flags = (tk.alive ? 1 : 0) | (t < tk.protectedUntil ? 2 : 0) | (tk.moving && tk.alive ? 4 : 0) | (cloaked ? 8 : 0);
     p.push([
       tk.id, r1(tk.x), r1(tk.y), r3(tk.angle), flags,
       tk.alive ? 0 : r1(Math.max(0, tk.respawnAt - t)),
       r1(Math.max(0, tk.shieldUntil - t)),
       r1(Math.max(0, tk.rapidUntil - t)),
       r1(Math.max(0, tk.speedUntil - t)),
+      r1(Math.max(0, tk.ricochetUntil - t)),
+      mine ? r1(Math.max(0, tk.cloakUntil - t)) : 0,
+      mine ? tk.mines : 0,
     ]);
+  }
+  const m = [];
+  const vAlive = !!viewer && viewer.alive;
+  for (const mn of game.mines) {
+    if (friendly(mn.owner, mn.team)) m.push([mn.id, r1(mn.x), r1(mn.y), 1]);
+    else if (vAlive && Math.hypot(mn.x - viewer.x, mn.y - viewer.y) <= C.MINE_SHIMMER_DIST) m.push([mn.id, r1(mn.x), r1(mn.y), 2]);
   }
   return {
     t: 's',
@@ -56,6 +77,7 @@ function stateFor(game, viewerId) { // eslint-disable-line no-unused-vars
     p,
     b: game.bullets.map((b) => [b.id, r1(b.x), r1(b.y), b.colorIndex]),
     u: game.powerups.map((u) => [u.id, u.x, u.y, C.POWERUP_TYPES.indexOf(u.type)]),
+    m,
     ev: game.events,
   };
 }

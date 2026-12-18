@@ -2,6 +2,7 @@
  * Merkmalsvektor aus der fairen Sicht. VERTRAG MIT PYTHON: Reihenfolge von FEATURE_NAMES
  * und FEATURES_VERSION nicht ändern, ohne Modelle neu zu trainieren.
  * Alle Winkel sind relativ zur Blickrichtung des eigenen Panzers (x = vorwärts, y = links/rechts).
+ * Kugelgeschwindigkeit: absolute Geschwindigkeit der Kugel, in das Koordinatensystem der eigenen Blickrichtung gedreht.
  */
 const C = require('../constants');
 const { clamp, normalizeAngle } = require('../game/util');
@@ -13,16 +14,17 @@ const RAY_COUNT = 8;
 const TIMER_SCALE = 8;
 const NEAR_ENEMIES = 2;
 const NEAR_BULLETS = 3;
-// Fixed literal (Task 6 contract): C.POWERUP_TYPES has only 3 entries before Task 6, which would change the vector length.
-const POWERUP_TYPES = ['shield', 'rapid', 'speed', 'ricochet', 'mine', 'cloak'];
+const POWERUP_TYPES = C.POWERUP_TYPES;
+const MINES_SCALE = 3;
 
 const FEATURE_NAMES = [
   'self_x', 'self_y', 'self_cos', 'self_sin',
-  'self_protected', 'self_shield', 'self_rapid', 'self_speed', 'self_ricochet', 'self_cloak',
+  'self_protected', 'self_shield', 'self_rapid', 'self_speed', 'self_ricochet', 'self_cloak', 'self_mines',
   'self_cooldown_ready', 'self_bullets_ratio',
 ];
 for (let i = 0; i < NEAR_ENEMIES; i++) {
-  FEATURE_NAMES.push(`enemy${i}_cos`, `enemy${i}_sin`, `enemy${i}_dist`, `enemy${i}_los`, `enemy${i}_present`);
+  FEATURE_NAMES.push(`enemy${i}_cos`, `enemy${i}_sin`, `enemy${i}_dist`, `enemy${i}_los`,
+    `enemy${i}_aiming`, `enemy${i}_shield`, `enemy${i}_present`);
 }
 for (let i = 0; i < RAY_COUNT; i++) FEATURE_NAMES.push(`ray${i}_dist`);
 for (let i = 0; i < NEAR_BULLETS; i++) {
@@ -90,15 +92,17 @@ function extractFeatures(view) {
 
   f.push(s.x / (C.ARENA_W / 2) - 1, s.y / (C.ARENA_H / 2) - 1, cosA, sinA,
     s.protected > 0 ? 1 : 0, timer(s.shield), timer(s.rapid), timer(s.speed), timer(s.ricochet), timer(s.cloak),
+    clamp((s.mines || 0) / MINES_SCALE, 0, 1),
     s.cooldownReady ? 1 : 0, s.maxBullets ? s.ownBullets / s.maxBullets : 0);
 
   const enemies = [...view.enemies].sort(byDist(s));
   for (let i = 0; i < NEAR_ENEMIES; i++) {
     const e = enemies[i];
-    if (!e) { f.push(0, 0, 1, 0, 0); continue; }
+    if (!e) { f.push(0, 0, 1, 0, 0, 0, 0); continue; }
     const b = bearing(e.x, e.y);
     f.push(Math.cos(b), Math.sin(b), clamp(Math.hypot(e.x - s.x, e.y - s.y) / MAX_DIST, 0, 1),
-      hasLineOfSight(view.walls, s.x, s.y, e.x, e.y) ? 1 : 0, 1);
+      hasLineOfSight(view.walls, s.x, s.y, e.x, e.y) ? 1 : 0,
+      Math.cos(e.angle - Math.atan2(s.y - e.y, s.x - e.x)), e.shield > 0 ? 1 : 0, 1);
   }
 
   for (let i = 0; i < RAY_COUNT; i++) {

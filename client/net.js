@@ -88,6 +88,11 @@ window.TankGame = window.TankGame || {};
       sparks(x, y, info.color, 14, 200);
       floater(x, y - 30, '+' + info.label, info.color);
       if (id === S.myId) S.shake = Math.max(S.shake, 2);
+    } else if (type === 'mine') {
+      const [, , x, y] = ev;
+      explosion(x, y, '#fbbf24');
+      ring(x, y, '#fbbf24', 10, 70, 0.4, 3);
+      S.shake = Math.max(S.shake, 8);
     } else if (type === 'spawn') {
       const [, id, x, y] = ev;
       ring(x, y, colorOf(id), 60, 22, 0.45, 3);
@@ -139,6 +144,7 @@ window.TankGame = window.TankGame || {};
         alive: !!(src[4] & 1), prot: !!(e[4] & 2), moving: !!(e[4] & 4),
         respawn: pa ? lerp(pa[5], e[5], t) : e[5],
         shield: e[6], rapid: e[7], speed: e[8],
+        ricochet: e[9] || 0, cloak: e[10] || 0, mines: e[11] || 0, cloaked: !!(e[4] & 8),
       });
     }
     const bullets = [];
@@ -151,7 +157,7 @@ window.TankGame = window.TankGame || {};
         bullets.push({ x: e[1], y: e[2], vx: 0, vy: 0, c: e[3] });
       }
     }
-    return { tanks, bullets, powerups: b.u, tl: b.tl };
+    return { tanks, bullets, powerups: b.u, mines: b.m || [], tl: b.tl };
   }
 
   TG.net = { INTERP_DELAY, onState, onScores, processEvents, handleEvent, renderState };

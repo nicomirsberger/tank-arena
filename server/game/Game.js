@@ -7,8 +7,11 @@
  * Zustandsnachricht 's' (kompakt, um Bandbreite zu sparen):
  *   st: Serverzeit in ms seit Spielstart
  *   tl: verbleibende Zeit in s (nur bei Zeitlimit, sonst null)
- *   p:  [id, x, y, winkel, flags, respawnIn, schildRest, schnellfeuerRest, tempoRest]
- *       flags: 1 = lebt, 2 = Spawnschutz, 4 = bewegt sich
+ *   p:  [id, x, y, winkel, flags, respawnIn, schildRest, schnellfeuerRest, tempoRest,
+ *        abprallRest, tarnRest, minen]
+ *       flags: 1 = lebt, 2 = Spawnschutz, 4 = bewegt sich, 8 = getarnt
+ *       (getarnte Gegner fehlen in der Nachricht; tarnRest/minen nur für Besitzer und Team)
+ *   m:  [id, x, y, flags]         (Minen; flags: 1 = eigene/Team, 2 = Flimmern in der Nähe)
  *   b:  [id, x, y, farbIndex]
  *   u:  [id, x, y, typIndex]      (Power-ups)
  *   ev: Ereignisse seit dem letzten Senden (Schuss, Abprall, Abschuss, ...)
@@ -20,6 +23,7 @@ const { getMode } = require('./modes');
 const { updateTank, separateTanks, respawn } = require('./tanks');
 const { updateBullets } = require('./bullets');
 const { updatePowerups } = require('./powerups');
+const { updateMines } = require('./mines');
 const { buildResult } = require('./scoring');
 const { startMessage, scoresMessage, stateFor } = require('./net');
 
@@ -49,6 +53,8 @@ class Game {
     this.nextBulletId = 1;
     this.powerups = [];
     this.nextPowerupId = 1;
+    this.mines = [];
+    this.nextMineId = 1;
     this.nextPowerupAt = C.POWERUP_FIRST;
     this.events = [];
     this.scoresDirty = true;
@@ -79,6 +85,10 @@ class Game {
         shieldUntil: 0,
         rapidUntil: 0,
         speedUntil: 0,
+        ricochetUntil: 0,
+        cloakUntil: 0,
+        revealedUntil: 0,
+        mines: 0,
         kills: 0,
         deaths: 0,
       });
@@ -153,6 +163,8 @@ class Game {
     separateTanks(this);
     updateBullets(this, dt);
     if (this.ended) return;
+    updateMines(this);
+    if (this.ended) return;
     updatePowerups(this);
 
     if (this.timeLimit !== null && t >= this.timeLimit) {
@@ -179,6 +191,7 @@ class Game {
     tank.alive = false;
     tank.input = 0;
     this.bullets = this.bullets.filter((b) => b.owner !== id);
+    this.mines = this.mines.filter((m) => m.owner !== id);
     this.events.push(['leave', id, r1(tank.x), r1(tank.y)]);
     this.scoresDirty = true;
     if (this.ended) return;

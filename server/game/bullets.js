@@ -35,8 +35,10 @@ function tryFire(game, tank) {
     vy: sin * C.BULLET_SPEED,
     born: t,
     bounces: 0,
+    maxBounces: t < tank.ricochetUntil ? C.RICOCHET_BOUNCES : C.BULLET_MAX_BOUNCES,
   };
   game.bullets.push(bullet);
+  if (t < tank.cloakUntil) tank.revealedUntil = t + C.CLOAK_REVEAL;
   game.events.push(['shot', tank.id, r1(bx), r1(by), r3(tank.angle)]);
   game.emit('shot', tank, bullet);
 }
@@ -69,7 +71,7 @@ function updateBullets(game, dt) {
       if (bulletBlocked(game, b.x, b.y)) { b.y -= b.vy * sdt; b.vy = -b.vy; bounced = true; }
       if (bounced) {
         b.bounces++;
-        if (b.bounces > C.BULLET_MAX_BOUNCES) {
+        if (b.bounces > (b.maxBounces ?? C.BULLET_MAX_BOUNCES)) {
           game.events.push(['fizzle', r1(b.x), r1(b.y)]);
           dead = true;
           break;
@@ -116,6 +118,8 @@ function kill(game, victim, killer) {
   victim.deaths++;
   victim.respawnAt = game.time + C.RESPAWN_TIME;
   victim.shieldUntil = victim.rapidUntil = victim.speedUntil = 0;
+  victim.ricochetUntil = victim.cloakUntil = victim.revealedUntil = 0;
+  victim.mines = 0;
   victim.input &= ~C.KEY_FIRE;
   game.mode.onKill(game, victim, killer);
   game.events.push(['kill', killer ? killer.id : 0, victim.id, r1(victim.x), r1(victim.y)]);

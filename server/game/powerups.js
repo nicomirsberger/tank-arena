@@ -26,7 +26,10 @@ function applyPowerup(game, tank, type) {
   const until = game.time + C.POWERUP_DURATION;
   if (type === 'shield') tank.shieldUntil = until;
   else if (type === 'rapid') tank.rapidUntil = until;
-  else tank.speedUntil = until;
+  else if (type === 'speed') tank.speedUntil = until;
+  else if (type === 'ricochet') tank.ricochetUntil = until;
+  else if (type === 'mine') tank.mines += C.MINES_PER_PICKUP;
+  else if (type === 'cloak') tank.cloakUntil = game.time + C.CLOAK_DURATION;
 }
 
 function spawnPowerup(game) {

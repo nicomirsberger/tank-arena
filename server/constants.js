@@ -30,7 +30,7 @@ module.exports = {
   MAX_BULLETS: 3,
 
   // Power-ups
-  POWERUP_TYPES: ['shield', 'rapid', 'speed'],
+  POWERUP_TYPES: ['shield', 'rapid', 'speed', 'ricochet', 'mine', 'cloak'],
   POWERUP_FIRST: 6,       // erstes Power-up nach 6 s
   POWERUP_INTERVAL: 10,
   POWERUP_MAX: 3,
@@ -39,6 +39,14 @@ module.exports = {
   RAPID_COOLDOWN: 0.14,
   RAPID_MAX_BULLETS: 6,
   SPEED_FACTOR: 1.5,
+  RICOCHET_BOUNCES: 3,    // Abpraller einer Kugel mit Abprall-Power-up
+  MINES_PER_PICKUP: 3,
+  MINE_ARM_TIME: 1,       // Minen sind erst nach 1 s scharf
+  MINE_LIFETIME: 20,
+  MINE_RADIUS: 10,
+  MINE_SHIMMER_DIST: 80,  // fremde Minen flimmern nur in dieser Nähe
+  CLOAK_DURATION: 5,
+  CLOAK_REVEAL: 0.5,      // Schuss enttarnt kurz
 
   // Respawn
   RESPAWN_TIME: 3,
