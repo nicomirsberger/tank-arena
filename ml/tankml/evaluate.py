@@ -55,8 +55,8 @@ def tournament(sim, entrants, seeds, seconds=120):
 def tournament_entrants(models_dir=MODELS_DIR, early_generation=False):
     """Teilnehmer fürs Turnier -> (entrants, Hinweise). Jeder Bot spielt so wie im Spiel:
     Mirror und Elite ziehen ihre Aktion zufällig aus den Modell-Wahrscheinlichkeiten (Temperatur 1, über den
-    Seed reproduzierbar). `early_generation`: zusätzlich die früheste gespeicherte
-    Elite-Generation (elite_gen_N.json) zum Vergleich."""
+    Seed reproduzierbar). `early_generation`: zusätzlich die früheste gespeicherte Elite-Runde
+    (elite_round_N.json, N >= 1; bei älteren Läufen elite_gen_N.json) zum Vergleich."""
     models_dir = Path(models_dir)
     entrants = {'rookie': {'policy': 'rules', 'level': 'rookie'}, 'soldier': {'policy': 'rules', 'level': 'soldier'}}
     notes = []
@@ -77,10 +77,18 @@ def tournament_entrants(models_dir=MODELS_DIR, early_generation=False):
         if model is None:
             continue
         if name == 'elite' and early_generation:
-            gens = sorted(models_dir.glob('elite_gen_*.json'), key=lambda p: int(p.stem.rsplit('_', 1)[1]))
-            first = load(gens[0]) if len(gens) > 1 else None
+            # früheste Runde >= 1 (elite_round_N.json); ältere Läufe: elite_gen_N.json
+            num = lambda p: int(p.stem.rsplit('_', 1)[1])  # noqa: E731
+            rounds = sorted((p for p in models_dir.glob('elite_round_*.json') if num(p) >= 1), key=num)
+            if rounds:
+                first = load(rounds[0]) if len(rounds) > 1 else None
+                label = rounds[0].stem.replace('elite_round_', 'elite_round')
+            else:
+                gens = sorted(models_dir.glob('elite_gen_*.json'), key=num)
+                first = load(gens[0]) if len(gens) > 1 else None
+                label = gens[0].stem.replace('elite_gen_', 'elite_gen') if gens else None
             if first is not None:
-                entrants[gens[0].stem.replace('elite_gen_', 'elite_gen')] = {'policy': 'mlp', 'model': first}
+                entrants[label] = {'policy': 'mlp', 'model': first}
         entrants[name] = {'policy': 'mlp', 'model': model}
     return entrants, notes
 
@@ -144,7 +152,10 @@ def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None)
     meta = ((_read_json(models_dir / 'mirror.json') or {}).get('meta')) or {}
     mirror = {'accuracy': meta.get('testAccuracy'), 'top3': meta.get('testTop3'), 'baseline': meta.get('baseline')}
     history = _read_json(models_dir / 'elite_history.json') or []
-    generations = [{'gen': h['gen'], 'best': h['best'], 'mean': h['mean']} for h in history]
+    # Verlauf: neue Zeilen je Runde (Lernen aus Selbstspiel) oder alte je Generation (Evolution)
+    generations = [{'gen': h['gen'], 'best': h['best'], 'mean': h['mean']} for h in history if 'gen' in h]
+    elite_rounds = [{k: h.get(k) for k in ('round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'accepted')}
+                    for h in history if 'round' in h]
 
     def cell(row):
         return None if row is None else (_num(row['win_rate']), [_num(row['ci_lo']), _num(row['ci_hi'])])
@@ -173,6 +184,7 @@ def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None)
         'hoursPlayed': round(seconds / 3600, 2),
         'mirror': mirror,
         'generations': generations,
+        'eliteRounds': elite_rounds,
         'winRates': win_rates,
         'ownerKd': [{'date': r.date, 'level': r.level, 'kd': round(float(r.kd), 3)} for r in kd.itertuples()],
         'criteria': {

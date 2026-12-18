@@ -73,7 +73,8 @@
       const d = s.points.map((p, i) => `${i ? 'L' : 'M'}${px(p.x).toFixed(1)} ${py(p.y).toFixed(1)}`).join(' ');
       svg.appendChild(el('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'stroke-dasharray': s.dashed ? '6 5' : 'none' }));
       for (const p of s.points) {
-        const c = el('circle', { cx: px(p.x), cy: py(p.y), r: s.points.length > 40 ? 0 : 3.5, fill: s.color });
+        // hohler Punkt (p.hollow) = z. B. nicht übernommene Elite-Runde
+        const c = el('circle', { cx: px(p.x), cy: py(p.y), r: s.points.length > 40 ? 0 : 3.5, fill: p.hollow ? '#0b0f1a' : s.color, stroke: s.color, 'stroke-width': p.hollow ? 2 : 0 });
         c.appendChild(el('title', {}, `${s.name}: ${opts.xLabel ? opts.xLabel(p.x) : p.x}, ${Math.round(p.y * 100) / 100}`));
         svg.appendChild(c);
       }
@@ -122,10 +123,25 @@
     return row;
   }
 
+  function roundsCard(p) {
+    const c = card('Elite: Siegquote je Runde', 'Jede Runde lernt der Elite aus seinen eigenen Partien. Gemessen auf denselben 40 Testpartien je Gegner; nicht übernommene Runden sind hohl markiert.');
+    const rounds = p.eliteRounds.filter((r) => isNum(r.round));
+    const pts = (key) => rounds.filter((r) => isNum(r[key])).map((r) => ({ x: r.round, y: r[key], hollow: r.accepted === false }));
+    const series = [
+      { name: 'gegen Soldat', color: '#a66bff', points: pts('vsSoldier') },
+      { name: 'gegen Spiegel', color: '#22d3ee', dashed: true, points: pts('vsMirror') },
+    ];
+    c.appendChild(lineChart({ title: 'Siegquote je Runde', series, xTitle: 'Runde', yTitle: 'Siegquote', yMin: 0, refLine: (p.criteria || {}).eliteTarget }));
+    c.appendChild(legend(series));
+    const rejected = rounds.filter((r) => r.accepted === false).map((r) => r.round);
+    if (rejected.length) c.appendChild(html('p', 'chart-note', `Nicht übernommen: Runde ${rejected.join(', ')}`));
+    return c;
+  }
+
   function fitnessCard(p) {
     const c = card('Elite: Fitness je Generation', 'Je höher, desto besser spielt der beste Kandidat (Abschüsse minus Tode plus Trefferquote).');
     const gens = (p.generations || []).filter((g) => isNum(g.gen) && isNum(g.best));
-    if (!gens.length) { c.appendChild(html('p', 'chart-empty', 'Noch keine Evolution gelaufen (train_elite.py).')); return c; }
+    if (!gens.length) { c.appendChild(html('p', 'chart-empty', 'Noch kein Elite-Training gelaufen (train_elite.py).')); return c; }
     const series = [
       { name: 'Bester Kandidat', color: '#a66bff', points: gens.map((g) => ({ x: g.gen, y: g.best })) },
       { name: 'Durchschnitt der Generation', color: '#22d3ee', dashed: true, points: gens.filter((g) => isNum(g.mean)).map((g) => ({ x: g.gen, y: g.mean })) },
@@ -210,7 +226,7 @@
       return;
     }
     root.appendChild(kpis(p));
-    root.appendChild(fitnessCard(p));
+    root.appendChild((p.eliteRounds || []).length ? roundsCard(p) : fitnessCard(p));
     root.appendChild(winRateCard(p));
     root.appendChild(kdCard(p));
     if (p.generatedAt) {

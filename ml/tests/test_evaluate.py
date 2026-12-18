@@ -117,3 +117,27 @@ def test_tournament_with_sampling_mirror_is_deterministic():
         a = tournament(sim, entrants, seeds=[1, 2], seconds=5)
         b = tournament(sim, entrants, seeds=[1, 2], seconds=5)
     pd.testing.assert_frame_equal(a, b)
+
+
+def test_progress_reads_round_history(tmp_path):
+    rows = [{'round': 0, 'vsSoldier': 0.1, 'vsMirror': 0.5, 'kd': 0.2, 'shotsPerMatch': 14, 'accepted': True},
+            {'round': 1, 'vsSoldier': 0.2, 'vsMirror': 0.6, 'kd': 0.3, 'shotsPerMatch': 15, 'accepted': True}]
+    (tmp_path / 'elite_history.json').write_text(json.dumps(rows))
+    p = build_progress([], 'Nico', models_dir=tmp_path)
+    assert p['eliteRounds'] == rows and p['generations'] == []
+
+
+def test_progress_still_reads_old_generation_history(tmp_path):
+    (tmp_path / 'elite_history.json').write_text(json.dumps([{'gen': 1, 'best': 0.1, 'mean': 0.0, 'std': 0.1}]))
+    p = build_progress([], 'Nico', models_dir=tmp_path)
+    assert p['generations'] == [{'gen': 1, 'best': 0.1, 'mean': 0.0}] and p['eliteRounds'] == []
+
+
+def test_tournament_entrants_uses_earliest_round(tmp_path):
+    from tankml.config import REPO_ROOT
+    from tankml.evaluate import tournament_entrants
+    tiny = (REPO_ROOT / 'test' / 'fixtures' / 'mlp_tiny.json').read_text()
+    for n in ('mirror', 'elite', 'elite_round_0', 'elite_round_1', 'elite_round_2'):
+        (tmp_path / f'{n}.json').write_text(tiny)
+    entrants, _ = tournament_entrants(tmp_path, early_generation=True)
+    assert list(entrants) == ['rookie', 'soldier', 'mirror', 'elite_round1', 'elite']
