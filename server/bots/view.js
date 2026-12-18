@@ -10,7 +10,7 @@ const MINE_SHIMMER = 80;
 const remaining = (until, t) => Math.max(0, (until || 0) - t);
 
 function isCloaked(tank, t) {
-  return t < (tank.cloakUntil || 0) && !(t < (tank.revealUntil || 0));
+  return t < (tank.cloakUntil || 0) && !(t < (tank.revealedUntil || 0));
 }
 
 function buildView(game, tankId) {

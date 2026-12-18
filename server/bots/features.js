@@ -13,7 +13,8 @@ const RAY_COUNT = 8;
 const TIMER_SCALE = 8;
 const NEAR_ENEMIES = 2;
 const NEAR_BULLETS = 3;
-const POWERUP_TYPES = ['shield', 'rapid', 'speed', 'ricochet', 'cloak', 'mine'];
+// Fixed literal (Task 6 contract): C.POWERUP_TYPES has only 3 entries before Task 6, which would change the vector length.
+const POWERUP_TYPES = ['shield', 'rapid', 'speed', 'ricochet', 'mine', 'cloak'];
 
 const FEATURE_NAMES = [
   'self_x', 'self_y', 'self_cos', 'self_sin',
