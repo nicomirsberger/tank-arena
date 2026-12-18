@@ -7,7 +7,7 @@ import pytest
 from tankml.config import REPO_ROOT, RUNNER_CMD
 from tankml.export import export_mlp, forward, load_exported
 from tankml.io import load_recording
-from tankml.model import baseline_majority, evaluate_classifier, train_mlp
+from tankml.model import DEFAULT_ALPHA, baseline_majority, evaluate_classifier, train_mlp
 from tankml.prepare import build_dataset
 
 
@@ -17,7 +17,14 @@ def trained(fixture_path):
     d['match'] = 'm' + (d['t'] // 3).astype(int).astype(str)
     owner = d[d['name'] == 'Bot Soldat 2']
     ds = build_dataset(owner, seed=1)
-    return ds, train_mlp(ds, hidden=(16, 16), max_iter=150)
+    # Winziger, deterministischer Bot-Datensatz: hier ist Auswendiglernen erwünscht, daher kaum Regularisierung
+    return ds, train_mlp(ds, hidden=(16, 16), max_iter=150, alpha=1e-4)
+
+
+def test_train_mlp_regularises_by_default(trained):
+    ds, _ = trained
+    assert DEFAULT_ALPHA >= 1.0
+    assert train_mlp(ds, hidden=(8,), max_iter=5).alpha == DEFAULT_ALPHA
 
 
 def test_smoke_accuracy_vs_baseline(trained):

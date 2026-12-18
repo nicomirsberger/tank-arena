@@ -373,13 +373,16 @@ print(f'Basislinie (immer die häufigste Aktion): {base:.1%} Genauigkeit auf den
         new_markdown_cell('## Mirror trainieren (MLP)\n\n'
                           'Das Modell ist ein **MLP** (mehrschichtiges Perzeptron) mit zwei versteckten Schichten zu je 64 Neuronen und ReLU-Aktivierung; '
                           'die Ausgabeschicht hat eine Wahrscheinlichkeit pro Aktion (Softmax). Die Gewichte werden durch Gradientenabstieg so angepasst, dass '
-                          'der Fehler (Kreuzentropie) sinkt. Der Parameter `max_iter` ist die Zahl der Durchläufe (Epochen) durch die Daten.'),
+                          'der Fehler (Kreuzentropie) sinkt. Der Parameter `max_iter` ist die Zahl der Durchläufe (Epochen) durch die Daten.\n\n'
+                          '**Regularisierung (`alpha`):** Ein Strafterm für große Gewichte. Ohne ihn lernt das Netz die wenigen Trainingspartien auswendig '
+                          'und rät auf neuen Partien schlechter als „immer vor“. In einer Kreuzvalidierung (jede eigene Partie einmal zurückgehalten) '
+                          'stieg die Genauigkeit von 25 % (alpha = 0,0001) auf 35 % (alpha = 3).'),
         new_code_cell('''\
 from tankml.model import evaluate_classifier, train_mlp
 
 hidden = (16,) if QUICK else (64, 64)
 max_iter = 20 if QUICK else 200
-clf = train_mlp(ds, hidden=hidden, max_iter=max_iter, seed=0)
+clf = train_mlp(ds, hidden=hidden, max_iter=max_iter, seed=0)   # alpha = 3 (Standard)
 val = evaluate_classifier(clf, ds.X_val, ds.y_val)
 test = evaluate_classifier(clf, ds.X_test, ds.y_test)
 print(f'Genauigkeit Validierung: {val["accuracy"]:.1%}')
