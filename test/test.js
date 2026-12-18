@@ -649,6 +649,19 @@ test('Bots: Solo-Spiel, Rechte, nicht trainierte Stufe, Lobby-Limit, Ende ohne M
   assert.strictEqual(env.srv.room.bots().length, 0);
   await teardown(env);
 
+  // Regression: Beitritt mit vergebenem Namen in voller Lobby wirft den Bot nicht hinaus
+  env = await setup(7);
+  host = env.bots[0];
+  host.send({ t: 'addBot', level: 'rookie' });
+  await host.wait((m) => m.t === 'lobby' && m.players.length === 8, 2000, 'Bot als 8. Spieler');
+  const dupe = new Bot(env.srv.port, 'x');
+  await dupe.open(); env.bots.push(dupe);
+  assert.strictEqual((await dupe.join(env.bots[1].name)).t, 'joinError', 'doppelter Name abgelehnt');
+  await sleep(100);
+  assert.strictEqual(env.srv.room.bots().length, 1, 'Bot trotz Fehler entfernt');
+  assert.strictEqual(env.srv.room.players.size, 8);
+  await teardown(env);
+
   // Teams: 1 Mensch + 3 Bots startet, Teams gleich groß
   env = await setup(1);
   host = env.bots[0];

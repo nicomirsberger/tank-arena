@@ -155,20 +155,22 @@ class Room {
     }
     const name = sanitizeName(rawName);
     if (!name) return send(ws, { t: 'joinError', msg: 'Bitte gib einen Namen ein.' });
+    // Bei voller Lobby macht der zuletzt hinzugefügte Bot Platz – aber erst nach allen Prüfungen
+    let evict = null;
     if (this.players.size >= C.MAX_PLAYERS) {
-      // Bots machen Platz für Menschen: der zuletzt hinzugefügte Bot geht
       const bots = this.bots();
       if (bots.length === 0) {
         return send(ws, { t: 'joinError', msg: 'Die Lobby ist voll (maximal 8 Spieler).' });
       }
-      this.players.delete(bots[bots.length - 1].id);
+      evict = bots[bots.length - 1];
     }
     const lower = name.toLocaleLowerCase('de');
     for (const other of this.players.values()) {
-      if (other.name.toLocaleLowerCase('de') === lower) {
+      if (other !== evict && other.name.toLocaleLowerCase('de') === lower) {
         return send(ws, { t: 'joinError', msg: 'Dieser Name ist schon vergeben.' });
       }
     }
+    if (evict) this.players.delete(evict.id);
     const colorIndex = this.freeColor();
 
     const player = { id: this.nextId++, name, colorIndex, team: null, kind: 'human', ws };
