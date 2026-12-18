@@ -191,7 +191,8 @@ wie sicher sich das Modell ist und welche Strategie er verfolgt. Noch einmal **B
 ### Aufzeichnung
 
 In der Lobby gibt es den Schalter **„Spiel aufzeichnen“** (standardmäßig an). Jede Partie wird dann als
-`data/recordings/<Datum>_….jsonl` gespeichert (eine Zeile pro Messpunkt, ca. 10 pro Sekunde, plus Kopfzeile und Ergebniszeile).
+`data/recordings/JJJJ-MM-TT_HH-MM-SS_<Modus>.jsonl` gespeichert (z. B. `2026-12-18_14-30-05_ffa.jsonl`; bei gleichem Namen kommt `_2` dazu).
+Die Datei enthält eine Kopfzeile, alle 6 Ticks (= 10-mal pro Sekunde) einen Spielstand sowie je lebendem Panzer eine Messzeile mit Merkmalen und gedrückten Tasten, dazu Ereignisse und eine Ergebniszeile.
 Eine abgebrochene Partie ergibt trotzdem eine gültige Datei.
 
 > **Wichtig:** In `data/recordings/` liegen **deine eigenen Aufzeichnungen**. Sie sind die Trainingsdaten
@@ -252,6 +253,8 @@ jupyter lab ml/notebooks
 - **Notebook 04** überschreibt ein vorhandenes `models/elite.json` **nicht** (`OVERWRITE_ELITE = False`):
   Es schreibt dann `models/elite_notebook.json`. Die Notebooks 05 und 06 verwenden nur `models/elite.json`.
 - Notebooks neu erzeugen (falls nötig): `python ml/notebooks/_build.py`.
+
+**Für das Training brauchst du mindestens 3 aufgezeichnete Partien mit deinem Namen – besser deutlich mehr (Planung: ca. 10).**
 
 **Für lange Läufe** gibt es Skripte (im aktivierten venv, im Projektordner):
 
@@ -385,3 +388,4 @@ Dann der Reihe nach prüfen:
 | Spielwerte anpassen | Alle Werte (Tempo, Kugeln, Power-up-Dauer …) stehen in `server/constants.js`. |
 | Spiegel/Elite sind gesperrt („nicht trainiert“) | `models/mirror.json` bzw. `models/elite.json` fehlt. Erst trainieren (siehe „Der CRISP-DM-Ablauf“), dann den Server neu starten. |
 | Training: „Keine Daten für Spieler …“ | `--owner` bzw. `OWNER_NAME` stimmt nicht mit dem Namen im Spiel überein. Das Skript nennt die gefundenen Namen. |
+| Training: „Für Train/Val/Test werden mindestens 3 Partien benötigt, gefunden: …“ | Die Daten werden partieweise aufgeteilt. Mit deinem Namen müssen mindestens 3 Partien aufgezeichnet sein (besser ca. 10). Weiterspielen, dann erneut trainieren. |
