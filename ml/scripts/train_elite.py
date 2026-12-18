@@ -38,26 +38,10 @@ def main(argv=None):
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    def on_generation(gen, best, stats):
-        (out / f'elite_gen_{gen}.json').write_text(json.dumps(best), encoding='utf-8')
-        (out / 'elite.json').write_text(json.dumps(best), encoding='utf-8')
-        print(f'Generation {gen}/{args.generations}: beste {stats["best"]:.2f}, '
-              f'Mittel {stats["mean"]:.2f}, Streuung {stats["std"]:.2f}', flush=True)
+    history = []
 
-    try:
-        with SimulatorPool(args.workers) as pool:
-            best, history = evolve(mirror, pool, generations=args.generations, population=args.population,
-                                   sigma=args.sigma, seeds_per_eval=args.seeds, seconds=args.seconds,
-                                   rng_seed=args.seed, on_generation=on_generation)
-    except RuntimeError as err:
-        print(f'Fehler: {err}', file=sys.stderr)
-        return 1
-    (out / 'elite_history.json').write_text(json.dumps(history, indent=1), encoding='utf-8')
-    with open(out / 'elite_history.csv', 'w', newline='', encoding='utf-8') as f:
-        w = csv.DictWriter(f, fieldnames=['gen', 'best', 'mean', 'std'])
-        w.writeheader()
-        w.writerows(history)
-    print(f'Elite-Modell gespeichert: {out / "elite.json"}')
+    def write_history():
+        print(f'Elite-Modell gespeichert: {out / "elite.json"}')
     return 0
 
 

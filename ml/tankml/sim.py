@@ -25,9 +25,14 @@ class Simulator:
     def _stderr_tail(self):
         return '\n'.join(self._err)
 
+    def _dead_error(self):
+        self._proc.wait(timeout=5)
+        self._err_thread.join(timeout=1)  # restliche stderr-Zeilen einsammeln
+        return RuntimeError(f'Runner-Prozess ist beendet (Code {self._proc.returncode}). {self._stderr_tail()}')
+
     def _send(self, cmd):
         if self._proc.poll() is not None:
-            raise RuntimeError(f'Runner-Prozess ist beendet (Code {self._proc.returncode}). {self._stderr_tail()}')
+            raise self._dead_error()
         try:
             self._proc.stdin.write(json.dumps(cmd) + '\n')
             self._proc.stdin.flush()
@@ -35,8 +40,7 @@ class Simulator:
         except (BrokenPipeError, OSError):
             line = ''
         if not line:
-            self._proc.wait(timeout=5)
-            raise RuntimeError(f'Runner-Prozess ist beendet (Code {self._proc.returncode}). {self._stderr_tail()}')
+            raise self._dead_error()
         res = json.loads(line)
         if not res.get('ok'):
             raise RuntimeError(f'Runner-Fehler: {res.get("error")} {self._stderr_tail()}'.strip())

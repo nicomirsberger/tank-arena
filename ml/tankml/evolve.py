@@ -35,16 +35,6 @@ def _duel_score(bot):
     return bot['kills'] - bot['deaths'] + 0.2 * bot['hits'] / max(bot['shots'], 1)
 
 
-def fitness(model, sim, opponents, seeds, seconds=60):
-    """Mittelwert über Duelle (Gegner x Seeds): Kills - Tode + 0,2 * Treffer/Schüsse.
-    `opponents` sind Bot-Beschreibungen für den Runner (z. B. Soldat oder {'policy':'mlp','model':...})."""
-    candidate = {'policy': 'mlp', 'model': model, 'greedy': True}
-    jobs = [{'bots': [candidate, opp], 'seed': s, 'seconds': seconds} for opp in opponents for s in seeds]
-    if not jobs:
-        raise ValueError('Keine Gegner oder Seeds angegeben.')
-    return float(np.mean([_duel_score(r['result']['bots'][0]) for r in sim.map(jobs)]))
-
-
 def _fitnesses(models, sim, opponents, seeds, seconds):
     """Alle Kandidaten in einem Rutsch auswerten (damit ein Pool parallel arbeiten kann)."""
     per = len(opponents) * len(seeds)
@@ -55,6 +45,14 @@ def _fitnesses(models, sim, opponents, seeds, seconds):
     res = sim.map(jobs)
     return [float(np.mean([_duel_score(r['result']['bots'][0]) for r in res[i * per:(i + 1) * per]]))
             for i in range(len(models))]
+
+
+def fitness(model, sim, opponents, seeds, seconds=60):
+    """Mittelwert über Duelle (Gegner x Seeds): Kills - Tode + 0,2 * Treffer/Schüsse.
+    `opponents` sind Bot-Beschreibungen für den Runner (z. B. Soldat oder {'policy':'mlp','model':...})."""
+    if not opponents or not seeds:
+        raise ValueError('Keine Gegner oder Seeds angegeben.')
+    return _fitnesses([model], sim, opponents, seeds, seconds)[0]
 
 
 def evolve(start_model, sim, generations=30, population=16, sigma=0.05, elite_frac=0.25, seeds_per_eval=4,
@@ -78,9 +76,13 @@ def evolve(start_model, sim, generations=30, population=16, sigma=0.05, elite_fr
         fits = np.array(_fitnesses(models, sim, opponents, seeds, seconds))
         order = np.argsort(-fits)
         mean = cands[order[:n_elite]].mean(axis=0)
-        if fits[order[0]] > best_fit:
-            best_fit = float(fits[order[0]])
-            best_model = models[order[0]]
+        # Siegerfluch vermeiden: bestes Kandidat und Amtsinhaber werden auf frischen, gleichen Seeds neu bewertet
+        recheck = [int(rng.integers(1, 2**31 - 1)) for _ in range(seeds_per_eval)]
+        cand_fit, inc_fit = _fitnesses([models[order[0]], best_model], sim, opponents, recheck, seconds)
+        if cand_fit > inc_fit:
+            best_model, best_fit = models[order[0]], float(cand_fit)
+        else:
+            best_fit = float(inc_fit)
         best_model = copy.deepcopy(best_model)
         best_model['meta'] = {**best_model.get('meta', {}), 'name': 'elite', 'generation': gen,
                               'fitness': best_fit}

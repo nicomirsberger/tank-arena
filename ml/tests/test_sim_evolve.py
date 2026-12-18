@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from tankml.config import REPO_ROOT
-from tankml.evolve import evolve, flatten, unflatten
+import tankml.evolve as evolve_mod
+from tankml.evolve import _fitnesses, evolve, fitness, flatten, unflatten
 from tankml.sim import Simulator, SimulatorPool
 
 ROOKIE = {'policy': 'rules', 'level': 'rookie'}
@@ -71,3 +72,30 @@ def test_evolve_deterministic(tiny):
             return evolve(tiny, sim, generations=1, population=2, seconds=5, seeds_per_eval=1, rng_seed=7)
     (m1, h1), (m2, h2) = run(), run()
     assert h1 == h2 and m1['layers'] == m2['layers']
+
+
+def test_fitness_matches_batch_scoring(tiny):
+    with Simulator() as sim:
+        f = fitness(tiny, sim, [ROOKIE], [1, 2], seconds=5)
+        g = _fitnesses([tiny], sim, [ROOKIE], [1, 2], 5)[0]
+    assert isinstance(f, float) and f == g
+    with pytest.raises(ValueError):
+        fitness(tiny, None, [], [1])
+
+
+@pytest.mark.parametrize('cand_wins', [True, False])
+def test_candidate_replaces_incumbent_only_if_it_wins_recheck(tiny, monkeypatch, cand_wins):
+    calls = []
+
+    def fake(models, sim, opponents, seeds, seconds):
+        calls.append(len(models))
+        if len(models) == 2:  # Nachprüfung: [Kandidat, Amtsinhaber]
+            return [5.0, 1.0] if cand_wins else [1.0, 5.0]
+        return [float(i) for i in range(len(models))]  # letzter Kandidat gewinnt die Runde
+
+    monkeypatch.setattr(evolve_mod, '_fitnesses', fake)
+    best, hist = evolve(tiny, None, generations=1, population=3, sigma=0.5, seeds_per_eval=1, rng_seed=0)
+    assert calls == [3, 2]
+    changed = flatten(best).tolist() != flatten(tiny).tolist()
+    assert changed == cand_wins
+    assert best['meta']['fitness'] == 5.0
