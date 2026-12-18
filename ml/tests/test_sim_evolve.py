@@ -99,3 +99,28 @@ def test_candidate_replaces_incumbent_only_if_it_wins_recheck(tiny, monkeypatch,
     changed = flatten(best).tolist() != flatten(tiny).tolist()
     assert changed == cand_wins
     assert best['meta']['fitness'] == 5.0
+
+
+def test_train_elite_script_writes_outputs(tmp_path):
+    import csv
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('train_elite', REPO_ROOT / 'ml' / 'scripts' / 'train_elite.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rc = mod.main(['--start', str(REPO_ROOT / 'test' / 'fixtures' / 'mlp_tiny.json'), '--out-dir', str(tmp_path),
+                   '--generations', '2', '--population', '2', '--seeds', '1', '--seconds', '5', '--workers', '1'])
+    assert rc == 0
+    assert json.loads((tmp_path / 'elite.json').read_text())['format'] == 'tank-mlp'
+    assert (tmp_path / 'elite_gen_1.json').exists() and (tmp_path / 'elite_gen_2.json').exists()
+    assert len(json.loads((tmp_path / 'elite_history.json').read_text())) == 2
+    with open(tmp_path / 'elite_history.csv', newline='') as f:
+        assert len(list(csv.DictReader(f))) == 2
+
+
+def test_train_elite_missing_start_model(tmp_path, capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('train_elite', REPO_ROOT / 'ml' / 'scripts' / 'train_elite.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.main(['--start', str(tmp_path / 'nope.json'), '--out-dir', str(tmp_path / 'o')]) == 1
+    assert 'Fehler' in capsys.readouterr().err
