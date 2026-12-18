@@ -7,7 +7,7 @@ MODELS_DIR = REPO_ROOT / 'models'
 
 # ACHTUNG: Hier den eigenen Spielernamen aus dem Spiel eintragen (genau so geschrieben),
 # damit die eigenen Aufzeichnungen als Trainingsdaten erkannt werden.
-OWNER_NAME = 'Spieler'
+OWNER_NAME = 'Nico'
 
 RUNNER_CMD = ['node', str(REPO_ROOT / 'server' / 'headless' / 'runner.js')]
 
