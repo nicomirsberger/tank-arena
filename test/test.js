@@ -825,6 +825,39 @@ test('Last: 8 Bots fahren und schieÃŸen 8 s lang (Tickrate, Updaterate, PaketgrÃ
   await teardown(env);
 });
 
+test('Fortschritt: /data/progress.json (404 ohne Datei, 200 mit Datei, no-store) und /progress', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const get = (port, p) => new Promise((resolve, reject) => {
+    require('http').get({ host: '127.0.0.1', port, path: p }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    }).on('error', reject);
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tank-models-'));
+  const srv = await createServer({ port: 0, host: '127.0.0.1', recordDir: null, modelsDir: dir });
+  try {
+    let r = await get(srv.port, '/data/progress.json');
+    assert.strictEqual(r.status, 404);
+    assert.ok(typeof JSON.parse(r.body).message === 'string');
+    assert.strictEqual(r.headers['cache-control'], 'no-store');
+    const sample = { matchesRecorded: 3, generations: [] };
+    fs.writeFileSync(path.join(dir, 'progress.json'), JSON.stringify(sample));
+    r = await get(srv.port, '/data/progress.json');
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(JSON.parse(r.body), sample);
+    assert.strictEqual(r.headers['cache-control'], 'no-store');
+    r = await get(srv.port, '/progress');
+    assert.strictEqual(r.status, 200);
+    assert.ok(/text\/html/.test(r.headers['content-type']) && r.body.includes('Fortschritt'));
+  } finally {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ------------------------------------------------------------------ Runner
 
 (async () => {

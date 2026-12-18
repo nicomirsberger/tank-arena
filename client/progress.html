@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fortschritt der Bots – Tank Arena</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html, body { overflow-y: auto; user-select: text; -webkit-user-select: text; }
+    .page { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; position: relative; }
+    .page header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
+    .page header a { color: var(--accent); text-decoration: none; font-size: 14px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .kpi { border-radius: var(--radius); padding: 18px 20px; }
+    .kpi .label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .kpi .value { font-size: 32px; font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .kpi .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .met { color: #4ade80; }
+    .unmet { color: var(--muted); }
+    .chart-card { border-radius: var(--radius); padding: 22px 22px 14px; margin-bottom: 18px; }
+    .chart-card svg { width: 100%; height: auto; display: block; }
+    .chart-card .note { color: var(--muted); font-size: 13px; margin: 8px 0 8px; }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+    .empty { text-align: center; padding: 60px 24px; }
+    .chart-empty { color: var(--muted); font-size: 14px; padding: 20px 0; }
+    svg text { fill: var(--muted); font-size: 12px; font-family: inherit; }
+    svg .axis { stroke: rgba(255, 255, 255, 0.18); }
+    svg .grid { stroke: rgba(255, 255, 255, 0.06); }
+  </style>
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+  <main class="page">
+    <header>
+      <h1 class="title small">Fortschritt der Bots</h1>
+      <a href="/">Zurück zum Spiel</a>
+    </header>
+    <div id="content"><p class="muted">Lade Auswertung …</p></div>
+  </main>
+  <script src="progress.js"></script>
+</body>
+</html>

@@ -50,6 +50,19 @@ function serveStatic(req, res) {
   });
 }
 
+/** Liefert models/progress.json (Auswertung aus Python); ohne Datei 404 mit JSON-Hinweis. */
+function serveProgress(modelsDir, res) {
+  fs.readFile(path.join(modelsDir, 'progress.json'), (err, data) => {
+    const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+    if (err) {
+      res.writeHead(404, headers);
+      return res.end(JSON.stringify({ message: 'Noch keine Auswertung vorhanden.' }));
+    }
+    res.writeHead(200, headers);
+    res.end(data);
+  });
+}
+
 /** Alle IPv4-Adressen im lokalen Netz (für die Startausgabe). */
 function lanAddresses() {
   const result = [];
@@ -104,6 +117,9 @@ function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, re
   };
   const httpServer = http.createServer((req, res) => {
     noteClient(req.socket);
+    const pathname = (req.url || '').split('?')[0];
+    if (pathname === '/data/progress.json') return serveProgress(room.modelsDir, res);
+    if (pathname === '/progress') req.url = '/progress.html';
     serveStatic(req, res);
   });
   const wss = new WebSocketServer({ server: httpServer, maxPayload: 4096 });

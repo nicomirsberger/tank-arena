@@ -1,0 +1,144 @@
+"""Evaluation: Turnier, Wilson-Intervalle, K/D des Besitzers über die Zeit, progress.json."""
+import json
+import math
+from datetime import datetime, timezone
+from itertools import permutations
+from pathlib import Path
+
+import pandas as pd
+
+from .config import MODELS_DIR
+
+MIRROR_TARGET = 0.6
+ELITE_TARGET = 0.6
+
+
+def wilson_ci(wins, n, z=1.96):
+    """Wilson-Konfidenzintervall für einen Anteil. Ohne Spiele: (0, 1)."""
+    if n <= 0:
+        return (0.0, 1.0)
+    p = wins / n
+    z2 = z * z
+    denom = 1 + z2 / n
+    centre = (p + z2 / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z2 / (4 * n * n)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def tournament(sim, entrants, seeds, seconds=120):
+    """Jeder spielt gegen jeden Duelle auf allen Seeds, mit beiden Startplätzen (Seite A und B).
+    Siege zählen über beide Startplätze zusammen. Sieger eines Duells = mehr Abschüsse; gleiche Abschüsse = Unentschieden.
+    Eine Zeile je geordnetem Paar (entrant, opponent): Siege, Niederlagen, Unentschieden,
+    Siegquote = Siege / Spiele (Unentschieden zählen nicht als Sieg) und Wilson-Intervall."""
+    seeds = list(seeds)
+    if len(entrants) < 2 or not seeds:
+        raise ValueError('Mindestens zwei Teilnehmer und ein Seed nötig.')
+    order = list(permutations(entrants, 2))  # (a, b): a auf Startplatz 1, b auf Platz 2
+    jobs = [{'bots': [entrants[a], entrants[b]], 'seed': s, 'seconds': seconds} for a, b in order for s in seeds]
+    results = sim.map(jobs)
+    tally = {pair: [0, 0, 0] for pair in order}  # Siege, Niederlagen, Unentschieden aus Sicht des ersten
+    for (a, b), res in zip([p for p in order for _ in seeds], results):
+        bots = res['result']['bots']
+        ka, kb = bots[0]['kills'], bots[1]['kills']
+        i = 0 if ka > kb else 1 if ka < kb else 2
+        tally[(a, b)][i] += 1
+        tally[(b, a)][(1, 0, 2)[i]] += 1
+    rows = []
+    for (a, b), (w, l, d) in tally.items():
+        n = w + l + d
+        lo, hi = wilson_ci(w, n)
+        rows.append({'entrant': a, 'opponent': b, 'wins': w, 'losses': l, 'draws': d, 'games': n,
+                     'win_rate': w / n, 'ci_lo': lo, 'ci_hi': hi})
+    return pd.DataFrame(rows)
+
+
+def owner_vs_levels(recs, owner):
+    """K/D des Besitzers je Partie-Datum und Gegnerstufe (nur Bots; Abschüsse/Tode gegen Bots dieser Stufe)."""
+    cols = ['date', 'level', 'kills', 'deaths', 'kd']
+    rows = []
+    for rec in recs:
+        players = {p['id']: p for p in rec.header.get('players', [])}
+        me = next((p['id'] for p in players.values() if p['name'] == owner), None)
+        if me is None:
+            continue
+        date = str(rec.header.get('startedAt', ''))[:10]
+        stats = {}
+        for _, ev in rec.events.iterrows():
+            if ev['name'] != 'kill':
+                continue
+            d = ev['data']
+            victim, killer = players.get(d.get('victim')), players.get(d.get('killer'))
+            if killer is not None and killer['id'] == me and victim is not None and victim.get('kind') == 'bot':
+                stats.setdefault(victim.get('level'), [0, 0])[0] += 1
+            elif victim is not None and victim['id'] == me and killer is not None and killer.get('kind') == 'bot':
+                stats.setdefault(killer.get('level'), [0, 0])[1] += 1
+        bot_levels = {p.get('level') for p in players.values() if p.get('kind') == 'bot'}
+        for level in sorted(bot_levels | set(stats), key=str):
+            k, dth = stats.get(level, [0, 0])
+            rows.append({'date': date, 'level': level, 'kills': k, 'deaths': dth, 'kd': k / max(dth, 1)})
+    df = pd.DataFrame(rows, columns=cols)
+    return df.sort_values(['date', 'level'], kind='stable').reset_index(drop=True)
+
+
+def _read_json(path):
+    try:
+        return json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def _num(v):
+    return None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
+
+
+def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None):
+    """Stellt progress.json zusammen. `win_table` = Ergebnis von tournament() (optional).
+    Mirror-Zahlen kommen aus models/mirror.json (meta), der Elite-Verlauf aus models/elite_history.json."""
+    models_dir = Path(models_dir)
+    meta = ((_read_json(models_dir / 'mirror.json') or {}).get('meta')) or {}
+    mirror = {'accuracy': meta.get('testAccuracy'), 'top3': meta.get('testTop3'), 'baseline': meta.get('baseline')}
+    history = _read_json(models_dir / 'elite_history.json') or []
+    generations = [{'gen': h['gen'], 'best': h['best'], 'mean': h['mean']} for h in history]
+
+    def cell(row):
+        return None if row is None else (_num(row['win_rate']), [_num(row['ci_lo']), _num(row['ci_hi'])])
+
+    win_rates = []
+    if win_table is not None and len(win_table):
+        for name in dict.fromkeys(win_table['entrant']):
+            entry = {'entrant': name}
+            for key, opp in (('vsSoldier', 'soldier'), ('vsMirror', 'mirror')):
+                sel = win_table[(win_table['entrant'] == name) & (win_table['opponent'] == opp)]
+                got = cell(sel.iloc[0]) if len(sel) else None
+                entry[key], entry[key + 'CI'] = got if got else (None, None)
+            win_rates.append(entry)
+
+    seconds = 0.0
+    for r in recs:
+        dur = (r.result or {}).get('duration')
+        seconds += float(dur) if dur is not None else (float(r.samples['t'].max()) if len(r.samples) else 0.0)
+    kd = owner_vs_levels(recs, owner)
+    elite = next((w for w in win_rates if w['entrant'] == 'elite'), None)
+    acc = mirror['accuracy']
+    return {
+        'generatedAt': (now or datetime.now(timezone.utc)).isoformat(),
+        'matchesRecorded': len(recs),
+        'hoursPlayed': round(seconds / 3600, 2),
+        'mirror': mirror,
+        'generations': generations,
+        'winRates': win_rates,
+        'ownerKd': [{'date': r.date, 'level': r.level, 'kd': round(float(r.kd), 3)} for r in kd.itertuples()],
+        'criteria': {
+            'mirrorTarget': MIRROR_TARGET, 'eliteTarget': ELITE_TARGET,
+            'mirrorMet': acc is not None and acc >= MIRROR_TARGET,
+            'eliteMet': bool(elite and elite['vsSoldier'] is not None and elite['vsMirror'] is not None
+                             and elite['vsSoldier'] >= ELITE_TARGET and elite['vsMirror'] >= ELITE_TARGET),
+        },
+    }
+
+
+def write_progress(progress, path=None):
+    path = Path(path) if path else MODELS_DIR / 'progress.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(progress, indent=1, ensure_ascii=False), encoding='utf-8')
+    return path
