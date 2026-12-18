@@ -1,7 +1,8 @@
 /**
  * Match-Recorder: schreibt jede Partie als JSONL (eine JSON-Zeile pro Eintrag).
  * VERTRAG MIT PYTHON (ml/tankml/io.py): Zeilentypen header, snap, sample, event, result.
- * Winkel werden ungerundet gespeichert (Strahlen entlang von Wandkanten reagieren sonst anders).
+ * Snapshots speichern Positionen, Zeiten, lastShot und Timer-Reste ungerundet (voller Float), damit refeaturize
+ * dieselben Merkmale rekonstruiert. Winkel ebenso (Strahlen entlang von Wandkanten reagieren sonst anders).
  * Zeiten in Snapshots sind verbleibende Sekunden (0 = abgelaufen), damit Python den Zustand
  * wieder in ein Spielobjekt zurückbauen und dieselben Merkmale berechnen kann.
  * Schreibfehler werden einmal gemeldet; die Partie läuft immer weiter.
@@ -23,8 +24,9 @@ function stamp(d) {
 }
 
 class Recorder {
-  constructor({ dir, game, players, settings, sampleEvery = 6, clock = Date }) {
+  constructor({ dir, file, game, players, settings, sampleEvery = 6, clock = Date }) {
     this.dir = dir;
+    this.fixedFile = file || null; // expliziter Dateipfad (Headless-Runner); sonst Name aus Datum + Modus
     this.game = game;
     this.players = players;
     this.settings = settings;
@@ -56,12 +58,17 @@ class Recorder {
     const g = this.game;
     const startedAt = new Date(this.clock.now());
     try {
-      fs.mkdirSync(this.dir, { recursive: true });
-      const base = `${stamp(startedAt)}_${this.settings.mode}`;
-      let file = path.join(this.dir, base + '.jsonl');
-      for (let n = 2; fs.existsSync(file); n++) file = path.join(this.dir, `${base}_${n}.jsonl`);
+      let file = this.fixedFile;
+      if (file) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+      } else {
+        fs.mkdirSync(this.dir, { recursive: true });
+        const base = `${stamp(startedAt)}_${this.settings.mode}`;
+        file = path.join(this.dir, base + '.jsonl');
+        for (let n = 2; fs.existsSync(file); n++) file = path.join(this.dir, `${base}_${n}.jsonl`);
+      }
       this.file = file;
-      this.stream = fs.createWriteStream(file, { flags: 'a' });
+      this.stream = fs.createWriteStream(file, { flags: this.fixedFile ? 'w' : 'a' });
       this.stream.on('error', (err) => this.warn(err));
     } catch (err) {
       this.warn(err);
@@ -98,7 +105,7 @@ class Recorder {
     if (this.stopped || this.game.tickCount % this.sampleEvery !== 0) return;
     const g = this.game;
     const t = r3(g.time);
-    this.write(this.snapshot(t));
+    this.write(this.snapshot(g.time));
     for (const tank of g.tanks.values()) {
       if (!tank.alive || tank.connected === false) continue;
       let feat;
@@ -115,26 +122,26 @@ class Recorder {
     }
   }
 
-  snapshot(t) {
+  snapshot(t) {  // t: ungerundete Spielzeit
     const g = this.game;
-    const rem = (until) => r3(Math.max(0, (until || 0) - g.time));
+    const rem = (until) => Math.max(0, (until || 0) - g.time);
     return {
       type: 'snap', t, tick: g.tickCount,
       tanks: [...g.tanks.values()].map((k) => ({
         id: k.id, name: k.name, kind: k.kind, level: k.level || null, team: k.team ?? null,
-        x: r3(k.x), y: r3(k.y), angle: k.angle, alive: !!k.alive,
+        x: k.x, y: k.y, angle: k.angle, alive: !!k.alive,
         protected: rem(k.protectedUntil), shield: rem(k.shieldUntil), rapid: rem(k.rapidUntil),
         speed: rem(k.speedUntil), ricochet: rem(k.ricochetUntil), cloak: rem(k.cloakUntil),
         mines: k.mines || 0, revealed: rem(k.revealedUntil), kills: k.kills, deaths: k.deaths,
-        lastShot: r3(k.lastShot),
+        lastShot: k.lastShot,
       })),
       bullets: g.bullets.map((b) => ({
-        id: b.id, owner: b.owner, team: b.team ?? null, x: r3(b.x), y: r3(b.y), vx: r3(b.vx), vy: r3(b.vy),
+        id: b.id, owner: b.owner, team: b.team ?? null, x: b.x, y: b.y, vx: b.vx, vy: b.vy,
         bounces: b.bounces, maxBounces: b.maxBounces,
       })),
-      powerups: g.powerups.map((p) => ({ id: p.id, x: r3(p.x), y: r3(p.y), type: p.type })),
+      powerups: g.powerups.map((p) => ({ id: p.id, x: p.x, y: p.y, type: p.type })),
       mines: (g.mines || []).map((m) => ({
-        id: m.id, owner: m.owner, team: m.team ?? null, x: r3(m.x), y: r3(m.y),
+        id: m.id, owner: m.owner, team: m.team ?? null, x: m.x, y: m.y,
         armed: g.time - m.born >= C.MINE_ARM_TIME,
       })),
     };

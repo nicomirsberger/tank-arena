@@ -6,6 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node server/index.js",
+    "headless": "node server/headless/runner.js",
     "test": "node test/test.js && node --test test/unit/"
   },
   "engines": {

@@ -1,0 +1,91 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const RUNNER = path.join(__dirname, '../../server/headless/runner.js');
+
+/** Startet den Runner, sendet Zeilen, gibt die geparsten Antworten zurück (ohne quit-Antwort). */
+function run(lines) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [RUNNER], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('close', (code) => {
+      if (code !== 0) return reject(new Error(`exit ${code}: ${err}`));
+      resolve(out.trim().split('\n').map((l) => JSON.parse(l)));
+    });
+    p.stdin.end([...lines, '{"cmd":"quit"}'].map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n') + '\n');
+  });
+}
+
+const four = Array.from({ length: 4 }, () => ({ policy: 'rules', level: 'soldier' }));
+
+test('gleicher Seed -> identisches Ergebnis', async () => {
+  const cmd = { cmd: 'match', seed: 7, mode: 'ffa', seconds: 30, bots: four };
+  const [a, b] = await run([cmd, cmd]);
+  assert.strictEqual(a.ok, true);
+  assert.deepStrictEqual(a.result, b.result);
+  assert.strictEqual(a.result.bots.length, 4);
+  assert.ok(a.result.bots.some((x) => x.shots > 0));
+});
+
+test('4 Soldaten, 60 s Partie in < 1,2 s (Median aus 3 Läufen)', async () => {
+  const times = [];
+  for (let i = 0; i < 3; i++) {
+    const t0 = process.hrtime.bigint();
+    const [r] = await run([{ cmd: 'match', seed: 1 + i, mode: 'ffa', seconds: 60, bots: four }]);
+    times.push(Number(process.hrtime.bigint() - t0) / 1e9);
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.result.duration, 60);
+  }
+  times.sort((a, b) => a - b);
+  assert.ok(times[1] < 1.2, `Median ${times[1].toFixed(2)} s (alle: ${times.map((x) => x.toFixed(2))})`);
+});
+
+test('ungültiges JSON, unbekannte Befehle, mlp und nicht verfügbare Stufen -> ok:false, Runner läuft weiter', async () => {
+  const good = { cmd: 'match', seed: 1, seconds: 2, bots: four };
+  const res = await run([
+    '{nope', { cmd: 'dance' },
+    { cmd: 'match', seed: 1, seconds: 2, bots: [{ policy: 'mlp', model: {} }] },
+    { cmd: 'match', seed: 1, seconds: 2, bots: [{ policy: 'level', level: 'mirror' }] },
+    good,
+  ]);
+  assert.deepStrictEqual(res.slice(0, 4).map((r) => r.ok), [false, false, false, false]);
+  assert.ok(res.slice(0, 4).every((r) => typeof r.error === 'string'));
+  assert.strictEqual(res[4].ok, true);
+});
+
+test('Teams und Überleben laufen durch', async () => {
+  const res = await run([
+    { cmd: 'match', seed: 2, mode: 'teams', seconds: 20, bots: four },
+    { cmd: 'match', seed: 2, mode: 'survival', seconds: 20, bots: four.slice(0, 2) },
+  ]);
+  assert.ok(res.every((r) => r.ok), JSON.stringify(res));
+});
+
+test('record -> refeaturize: gleiche Anzahl Samples, feat im Rahmen der 4-Stellen-Rundung', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'headless-'));
+  const a = path.join(dir, 'a.jsonl');
+  const b = path.join(dir, 'b.jsonl');
+  const [rec, ref] = await run([
+    { cmd: 'record', seed: 3, mode: 'ffa', seconds: 20, bots: [{ level: 'rookie' }, { level: 'soldier' }, { level: 'soldier' }], out: a },
+    { cmd: 'refeaturize', in: a, out: b },
+  ]);
+  assert.strictEqual(rec.ok, true);
+  assert.strictEqual(rec.file, a);
+  assert.strictEqual(ref.ok, true);
+  const read = (f) => fs.readFileSync(f, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const sa = read(a).filter((l) => l.type === 'sample');
+  const sb = read(b).filter((l) => l.type === 'sample');
+  assert.ok(sa.length > 100);
+  assert.strictEqual(sb.length, sa.length);
+  assert.strictEqual(ref.samples, sa.length);
+  let worst = 0;
+  sa.forEach((s, i) => s.feat.forEach((v, j) => { worst = Math.max(worst, Math.abs(v - sb[i].feat[j])); }));
+  assert.ok(worst <= 1e-3, `max Abweichung ${worst}`);
+});

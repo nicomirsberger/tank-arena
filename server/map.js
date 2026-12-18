@@ -175,4 +175,4 @@ function generateMap(rng = Math.random) {
   return { grid, walls: [], spawns: SPAWNS.map((s) => ({ ...s })), freeCells, attempts: -1 };
 }
 
-module.exports = { generateMap, isFullyConnected, SPAWNS, SPAWN_CLEAR_RADIUS };
+module.exports = { generateMap, mergeRects, isFullyConnected, SPAWNS, SPAWN_CLEAR_RADIUS };
