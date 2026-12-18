@@ -1,0 +1,76 @@
+import pytest
+
+from tankml.io import load_recording
+from tankml.prepare import (build_dataset, check_same_features, class_weights, clean, fit_scaler,
+                            select_features, select_owner, split_by_match)
+
+
+@pytest.fixture
+def df(fixture_path):
+    d = load_recording(fixture_path).samples.copy()
+    d['match'] = 'm' + (d['t'] // 3).astype(int).astype(str)  # künstliche Partien
+    return d
+
+
+def test_select_owner_missing_raises_german_error(df):
+    with pytest.raises(ValueError, match="Keine Daten für Spieler 'Spieler'.*Bot Rookie 1"):
+        select_owner(df)
+
+
+def test_select_owner_name_decides_and_bots_opt_in(df):
+    assert set(select_owner(df, 'Bot Rookie 1', kinds=None)['name']) == {'Bot Rookie 1'}
+    with pytest.raises(ValueError):
+        select_owner(df, 'Bot Rookie 1')  # kind 'bot' ist standardmäßig ausgeschlossen
+
+
+def test_clean_drops_protected_and_long_idle(df):
+    out = clean(df)
+    assert (out['self_protected'] < 0.5).all() and len(out) < len(df)
+    d = df[df['tank'] == 1].copy()
+    d['self_protected'] = 0.0
+    d['action'] = 0
+    d['t'] = [i * 0.1 for i in range(len(d))]
+    d['match'] = 'x'
+    kept = clean(d)
+    assert 0 < len(kept) < len(d) and kept['t'].max() - kept['t'].min() < 0.6
+
+
+def test_select_features_drops_constants(df):
+    df = df.assign(const_feature=1.0)
+    feats = select_features(df, ['self_x', 'self_y', 'const_feature'])
+    assert 'const_feature' not in feats and 'self_x' in feats
+
+
+def test_split_by_match_disjoint(df):
+    parts = split_by_match(df, seed=1)
+    ids = [set(p['match']) for p in parts]
+    assert ids[0].isdisjoint(ids[1]) and ids[0].isdisjoint(ids[2]) and ids[1].isdisjoint(ids[2])
+    assert all(len(i) for i in ids)
+
+
+def test_split_needs_three_matches(df):
+    with pytest.raises(ValueError, match='mindestens 3 Partien'):
+        split_by_match(df.assign(match='a'))
+
+
+def test_scaler_and_class_weights(df):
+    feats = select_features(df)
+    mean, std = fit_scaler(df, feats)
+    assert (std > 0).all() and len(mean) == len(feats)
+    w = class_weights([0, 0, 0, 1])
+    assert w[1] > w[0]
+
+
+def test_build_dataset_bots_only_in_train(df):
+    owner = select_owner(df, 'Bot Rookie 1', kinds=None)
+    other = df[df['name'] != 'Bot Rookie 1']
+    ds = build_dataset(owner, other, bot_weight=0.3)
+    assert ds.X_train.shape[1] == len(ds.features) == len(ds.mean)
+    assert 0.3 in set(ds.w_train.round(6))
+
+
+def test_mismatched_feature_lists_raise(fixture_path):
+    a, b = load_recording(fixture_path), load_recording(fixture_path)
+    b.header = dict(b.header, featureNames=b.header['featureNames'][:-1])
+    with pytest.raises(ValueError, match='unterschiedliche Merkmalslisten'):
+        check_same_features([a, b])
