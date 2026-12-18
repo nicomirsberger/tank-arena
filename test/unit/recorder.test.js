@@ -57,7 +57,7 @@ test('Header zuerst, Result zuletzt, Samples ~ Ticks/6 je Panzer, feat-Länge un
   const snap = all.find((l) => l.type === 'snap');
   assert.strictEqual(snap.tanks.length, 2);
   assert.ok(all.some((l) => l.type === 'event' && l.name === 'shot'));
-  assert.ok(all.some((l) => l.type === 'event' && l.name === 'spawn') || true);
+  assert.ok(snap.tanks.every((k) => 'team' in k && k.kind === 'human'));
 });
 
 test('Abschuss erzeugt Event mit Killer und Opfer', async () => {
@@ -119,4 +119,41 @@ test('Überleben: Wellen-Bot-Ids liegen über allen vorhandenen Panzer-Ids', () 
   });
   const ids = [...game.tanks.values()].filter((t) => t.kind === 'bot').map((t) => t.id);
   assert.ok(ids.length > 0 && ids.every((id) => id > 1500));
+});
+
+test('Überleben: Snapshot trägt Team 0 für Menschen und 1 für Wellen-Bots; snap -> buildView passt zur Live-Sicht', async () => {
+  const { buildView } = require('../../server/bots/view');
+  const { extractFeatures } = require('../../server/bots/features');
+  const players = [{ id: 1, name: 'H', colorIndex: 0, team: null }];
+  const st = { mode: 'survival', winType: 'kills', kills: 10, minutes: 5 };
+  const game = new Game({
+    players, settings: st, broadcast() {}, onEnd() {}, rng: mulberry32(7),
+    botFactory: (g, tank) => ({ tankId: tank.id, tick() {} }),
+  });
+  const rec = new Recorder({ dir: tmp(), game, players, settings: st }).start();
+  game.tanks.get(1).shieldUntil = 3;
+  game.setInput(1, C.KEY_FIRE);
+  for (let i = 0; i < 6; i++) game.step(1 / 60); // Tick 6 = Abtast-Tick, Live-Zustand == Snapshot
+  await rec.stop();
+  const snaps = lines(rec).filter((l) => l.type === 'snap');
+  const snap = snaps[snaps.length - 1];
+  for (const k of snap.tanks) assert.strictEqual(k.team, k.kind === 'bot' ? 1 : 0);
+  assert.ok(snap.tanks.some((k) => k.kind === 'bot' && k.level === 'rookie'));
+  assert.ok(game.bullets.length > 0 && snap.bullets.every((b) => b.team === 0));
+  // Spielobjekt aus dem Snapshot nachbauen und Merkmale vergleichen
+  const fake = {
+    time: snap.t, map: game.map, walls: game.walls, bullets: snap.bullets.map((b) => ({ ...b, team: b.team })),
+    powerups: snap.powerups, mines: snap.mines.map((m) => ({ ...m, born: snap.t })),
+    tanks: new Map(snap.tanks.map((k) => [k.id, {
+      ...k, connected: true, input: 0,
+      protectedUntil: snap.t + k.protected, shieldUntil: snap.t + k.shield, rapidUntil: snap.t + k.rapid,
+      speedUntil: snap.t + k.speed, ricochetUntil: snap.t + k.ricochet, cloakUntil: snap.t + k.cloak,
+      revealedUntil: snap.t + k.revealed,
+    }])),
+  };
+  for (const k of snap.tanks.filter((t) => t.alive)) {
+    const live = extractFeatures(buildView(game, k.id));
+    const rebuilt = extractFeatures(buildView(fake, k.id));
+    live.forEach((v, i) => assert.ok(Math.abs(v - rebuilt[i]) < 0.02, `tank ${k.id} feat ${i}: ${v} vs ${rebuilt[i]}`));
+  }
 });

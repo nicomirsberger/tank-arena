@@ -1,6 +1,7 @@
 /**
  * Match-Recorder: schreibt jede Partie als JSONL (eine JSON-Zeile pro Eintrag).
  * VERTRAG MIT PYTHON (ml/tankml/io.py): Zeilentypen header, snap, sample, event, result.
+ * Winkel werden ungerundet gespeichert (Strahlen entlang von Wandkanten reagieren sonst anders).
  * Zeiten in Snapshots sind verbleibende Sekunden (0 = abgelaufen), damit Python den Zustand
  * wieder in ein Spielobjekt zurückbauen und dieselben Merkmale berechnen kann.
  * Schreibfehler werden einmal gemeldet; die Partie läuft immer weiter.
@@ -120,14 +121,15 @@ class Recorder {
     return {
       type: 'snap', t, tick: g.tickCount,
       tanks: [...g.tanks.values()].map((k) => ({
-        id: k.id, x: r3(k.x), y: r3(k.y), angle: r3(k.angle), alive: !!k.alive,
+        id: k.id, name: k.name, kind: k.kind, level: k.level || null, team: k.team ?? null,
+        x: r3(k.x), y: r3(k.y), angle: k.angle, alive: !!k.alive,
         protected: rem(k.protectedUntil), shield: rem(k.shieldUntil), rapid: rem(k.rapidUntil),
         speed: rem(k.speedUntil), ricochet: rem(k.ricochetUntil), cloak: rem(k.cloakUntil),
         mines: k.mines || 0, revealed: rem(k.revealedUntil), kills: k.kills, deaths: k.deaths,
         lastShot: r3(k.lastShot),
       })),
       bullets: g.bullets.map((b) => ({
-        id: b.id, owner: b.owner, x: r3(b.x), y: r3(b.y), vx: r3(b.vx), vy: r3(b.vy),
+        id: b.id, owner: b.owner, team: b.team ?? null, x: r3(b.x), y: r3(b.y), vx: r3(b.vx), vy: r3(b.vy),
         bounces: b.bounces, maxBounces: b.maxBounces,
       })),
       powerups: g.powerups.map((p) => ({ id: p.id, x: r3(p.x), y: r3(p.y), type: p.type })),
