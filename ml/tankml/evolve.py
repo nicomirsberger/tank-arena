@@ -40,7 +40,7 @@ def _fitnesses(models, sim, opponents, seeds, seconds):
     per = len(opponents) * len(seeds)
     jobs = []
     for m in models:
-        cand = {'policy': 'mlp', 'model': m, 'greedy': True}
+        cand = {'policy': 'mlp', 'model': m}   # wie im Spiel: Aktion gezogen (Temperatur 1), nicht greedy
         jobs += [{'bots': [cand, opp], 'seed': s, 'seconds': seconds} for opp in opponents for s in seeds]
     res = sim.map(jobs)
     return [float(np.mean([_duel_score(r['result']['bots'][0]) for r in res[i * per:(i + 1) * per]]))
@@ -68,7 +68,7 @@ def evolve(start_model, sim, generations=30, population=16, sigma=0.05, elite_fr
     history = []
     for gen in range(1, generations + 1):
         opponents = [SOLDIER, {'policy': 'mlp', 'model': mirror},
-                     {'policy': 'mlp', 'model': best_model, 'greedy': True}]
+                     {'policy': 'mlp', 'model': best_model}]
         seeds = [int(rng.integers(1, 2**31 - 1)) for _ in range(seeds_per_eval)]
         noise = rng.standard_normal((population, mean.size))
         cands = mean + sigma * noise

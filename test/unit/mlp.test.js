@@ -100,7 +100,9 @@ test('Stufen: availableLevels, loadModels und createPolicy mit/ohne Modell', () 
   assert.strictEqual(createPolicy('mirror', { models: { mirror: m } }).decide({}, fullFeatures(m.meta.input), Math.random).label, 'Spiegel');
   const elite = createPolicy('elite', { models: { elite: m } });
   const f = fullFeatures(m.meta.input);
-  assert.strictEqual(elite.decide({}, f, () => 0).action, elite.decide({}, f, () => 0.99).action);
+  // Elite zieht seine Aktion wie der Mirror (greedy würde nie schießen): gleiche Zufallszahl -> gleiche Aktion
+  const mirror = createPolicy('mirror', { models: { mirror: m } });
+  for (const r of [0, 0.3, 0.6, 0.99]) assert.strictEqual(elite.decide({}, f, () => r).action, mirror.decide({}, f, () => r).action);
 
   const dir = tmpDir();
   fs.copyFileSync(FIXTURE, path.join(dir, 'mirror.json'));

@@ -54,8 +54,8 @@ def tournament(sim, entrants, seeds, seconds=120):
 
 def tournament_entrants(models_dir=MODELS_DIR, early_generation=False):
     """Teilnehmer fürs Turnier -> (entrants, Hinweise). Jeder Bot spielt so wie im Spiel:
-    Mirror zieht seine Aktion zufällig (Temperatur 0,5, über den Seed reproduzierbar), Elite wählt immer
-    die wahrscheinlichste Aktion (greedy). `early_generation`: zusätzlich die früheste gespeicherte
+    Mirror und Elite ziehen ihre Aktion zufällig aus den Modell-Wahrscheinlichkeiten (Temperatur 1, über den
+    Seed reproduzierbar). `early_generation`: zusätzlich die früheste gespeicherte
     Elite-Generation (elite_gen_N.json) zum Vergleich."""
     models_dir = Path(models_dir)
     entrants = {'rookie': {'policy': 'rules', 'level': 'rookie'}, 'soldier': {'policy': 'rules', 'level': 'soldier'}}
@@ -68,7 +68,7 @@ def tournament_entrants(models_dir=MODELS_DIR, early_generation=False):
             notes.append(f'Warnung: {path} nicht lesbar ({err}), wird übersprungen.')
             return None
 
-    for name, greedy in (('mirror', False), ('elite', True)):
+    for name in ('mirror', 'elite'):
         path = models_dir / f'{name}.json'
         if not path.is_file():
             notes.append(f'Hinweis: {path} fehlt, {name} nimmt nicht am Turnier teil.')
@@ -80,10 +80,8 @@ def tournament_entrants(models_dir=MODELS_DIR, early_generation=False):
             gens = sorted(models_dir.glob('elite_gen_*.json'), key=lambda p: int(p.stem.rsplit('_', 1)[1]))
             first = load(gens[0]) if len(gens) > 1 else None
             if first is not None:
-                entrants[gens[0].stem.replace('elite_gen_', 'elite_gen')] = {'policy': 'mlp', 'model': first,
-                                                                            'greedy': True}
-        entrants[name] = {'policy': 'mlp', 'model': model, 'greedy': True} if greedy else {'policy': 'mlp',
-                                                                                          'model': model}
+                entrants[gens[0].stem.replace('elite_gen_', 'elite_gen')] = {'policy': 'mlp', 'model': first}
+        entrants[name] = {'policy': 'mlp', 'model': model}
     return entrants, notes
 
 

@@ -22,7 +22,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     models = Path(args.models_dir)
-    entrants, notes = tournament_entrants(models)   # Mirror wie im Spiel mit Temperatur, Elite greedy
+    entrants, notes = tournament_entrants(models)   # wie im Spiel: Mirror und Elite mit Temperatur 1
     for note in notes:
         print(note, file=sys.stderr if note.startswith('Warnung') else sys.stdout)
     recs, _ = load_all(args.recordings)

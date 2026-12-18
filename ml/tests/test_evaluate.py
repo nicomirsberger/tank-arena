@@ -91,7 +91,7 @@ def test_progress_counts_only_recordings_with_owner(tmp_path):
     assert prog['hoursPlayed'] == pytest.approx(0.03, abs=0.001)   # 2 Partien wären 0,07
 
 
-def test_tournament_entrants_mirror_samples_like_live_elite_greedy(tmp_path):
+def test_tournament_entrants_sample_like_live(tmp_path):
     from tankml.config import REPO_ROOT
     from tankml.evaluate import tournament_entrants
     tiny = (REPO_ROOT / 'test' / 'fixtures' / 'mlp_tiny.json').read_text()
@@ -99,8 +99,8 @@ def test_tournament_entrants_mirror_samples_like_live_elite_greedy(tmp_path):
         (tmp_path / f'{name}.json').write_text(tiny)
     entrants, notes = tournament_entrants(tmp_path)
     assert list(entrants) == ['rookie', 'soldier', 'mirror', 'elite'] and notes == []
-    assert not entrants['mirror'].get('greedy')            # wie im Spiel: Temperatur 0,5
-    assert entrants['elite']['greedy'] is True
+    # wie im Spiel: beide ziehen ihre Aktion (greedy würde nie schießen)
+    assert not entrants['mirror'].get('greedy') and not entrants['elite'].get('greedy')
     with_gen, _ = tournament_entrants(tmp_path, early_generation=True)
     assert list(with_gen) == ['rookie', 'soldier', 'mirror', 'elite_gen1', 'elite']
     missing, notes = tournament_entrants(tmp_path / 'leer')

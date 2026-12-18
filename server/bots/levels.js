@@ -3,7 +3,7 @@ const C = require('../constants');
 const fs = require('fs');
 const path = require('path');
 const { createRulesPolicy } = require('./policies/rules');
-const { loadModel, createMlpPolicy, MIRROR_TEMPERATURE } = require('./policies/mlp');
+const { loadModel, createMlpPolicy, MODEL_TEMPERATURE } = require('./policies/mlp');
 const { createAdaptivePolicy } = require('./policies/adaptive');
 
 const MODEL_LEVELS = ['mirror', 'elite'];
@@ -33,8 +33,8 @@ function createPolicy(level, opts = {}) {
   if (level === 'mirror' || level === 'elite') {
     if (!models[level]) throw new Error('level not available');
     return createMlpPolicy(models[level], level === 'mirror'
-      ? { temperature: MIRROR_TEMPERATURE, label: C.BOT_LEVEL_LABELS.mirror }
-      : { greedy: true, label: C.BOT_LEVEL_LABELS.elite });
+      ? { temperature: MODEL_TEMPERATURE, label: C.BOT_LEVEL_LABELS.mirror }
+      : { temperature: MODEL_TEMPERATURE, label: C.BOT_LEVEL_LABELS.elite });
   }
   if (level === 'adaptive') {
     return createAdaptivePolicy({

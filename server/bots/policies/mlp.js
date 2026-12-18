@@ -6,8 +6,12 @@ const fs = require('fs');
 const { FEATURE_NAMES, FEATURES_VERSION } = require('../features');
 const { ACTION_COUNT } = require('../actions');
 
-/** Temperatur des Mirror im Spiel (1 = so oft wie der Besitzer; kleiner unterdrückt seltene Aktionen wie Feuern); auch Voreinstellung im Headless-Runner. */
-const MIRROR_TEMPERATURE = 1.0;
+/**
+ * Temperatur von Mirror und Elite im Spiel; auch Voreinstellung im Headless-Runner (Turnier, Evolution).
+ * 1 = Aktionen so oft wie gelernt. Kleiner (oder greedy = immer die wahrscheinlichste Aktion) unterdrückt
+ * seltene Aktionen: Feuern ist nie die wahrscheinlichste Aktion, ein greedy-Bot schießt daher nie.
+ */
+const MODEL_TEMPERATURE = 1.0;
 
 const isNumArray = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => typeof v === 'number' && Number.isFinite(v));
 
@@ -99,7 +103,7 @@ function sample(probs, temperature, r) {
   return argmax(probs);
 }
 
-function createMlpPolicy(model, { temperature = MIRROR_TEMPERATURE, greedy = false, label = 'Modell' } = {}) {
+function createMlpPolicy(model, { temperature = MODEL_TEMPERATURE, greedy = false, label = 'Modell' } = {}) {
   const idx = model.features.map((f) => FEATURE_NAMES.indexOf(f));
   const std = model.std.map((s) => (Math.abs(s) < 1e-8 ? 1 : s));
   return {
@@ -113,4 +117,4 @@ function createMlpPolicy(model, { temperature = MIRROR_TEMPERATURE, greedy = fal
   };
 }
 
-module.exports = { loadModel, createMlpPolicy, forward, validateModel, MIRROR_TEMPERATURE };
+module.exports = { loadModel, createMlpPolicy, forward, validateModel, MODEL_TEMPERATURE };

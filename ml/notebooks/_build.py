@@ -555,14 +555,15 @@ plt.show()'''),
                           'Jeder tritt gegen jeden an (Duelle, beide Startplätze, mehrere Seeds). Sieger eines Duells ist, wer mehr Abschüsse hat; '
                           'bei Gleichstand gilt unentschieden (zählt nicht als Sieg). Zu jeder Siegquote gehört ein **Wilson-Konfidenzintervall**: '
                           'Es zeigt, wie unsicher die Quote bei wenigen Spielen ist. Ein Intervall, das 50 % einschließt, bedeutet: kein klarer Unterschied.\n\n'
-                          'Gemessen wird genau der Bot, der im Spiel antritt: Der Mirror zieht seine Aktion zufällig aus seinen Wahrscheinlichkeiten '
-                          '(Temperatur 0,5, über die Seeds reproduzierbar), der Elite nimmt immer die wahrscheinlichste Aktion.'),
+                          'Gemessen wird genau der Bot, der im Spiel antritt: Mirror und Elite ziehen ihre Aktion zufällig aus ihren Wahrscheinlichkeiten '
+                          '(Temperatur 1, über die Seeds reproduzierbar). Würden sie immer die wahrscheinlichste Aktion nehmen, schössen sie nie: '
+                          'Feuern ist in keiner Lage die häufigste Aktion, kommt aber regelmäßig vor.'),
         new_code_cell('''\
 import json
 from tankml.evaluate import tournament, tournament_entrants
 from tankml.sim import SimulatorPool
 
-# Jeder Bot spielt wie im Spiel: Mirror wählt zufällig (Temperatur 0,5, über die Seeds reproduzierbar), Elite greedy.
+# Jeder Bot spielt wie im Spiel: Mirror und Elite ziehen ihre Aktion zufällig (Temperatur 1, über die Seeds reproduzierbar).
 entrants, notes = tournament_entrants(MODELS_DIR, early_generation=True)
 for note in notes:
     print(note)
@@ -675,9 +676,9 @@ print(f'In Ordnung: alle {len(mirror["features"])} Merkmale des Modells werden v
         new_code_cell('''\
 from tankml.sim import Simulator
 
-bots = [{'policy': 'mlp', 'model': mirror, 'greedy': True}]
+bots = [{'policy': 'mlp', 'model': mirror}]
 elite_path = MODELS_DIR / 'elite.json'
-bots.append({'policy': 'mlp', 'model': load_exported(elite_path), 'greedy': True} if elite_path.is_file()
+bots.append({'policy': 'mlp', 'model': load_exported(elite_path)} if elite_path.is_file()
             else {'policy': 'rules', 'level': 'soldier'})
 with Simulator() as sim:
     res = sim.match(bots, seed=1, seconds=10 if QUICK else 60)
