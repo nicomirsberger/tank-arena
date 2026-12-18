@@ -9,10 +9,14 @@ from .io import BASE_COLUMNS
 
 IDLE_MAX_SECONDS = 2.0   # Leerlaufphasen (Aktion 0) länger als das werden gekürzt ...
 IDLE_KEEP_SECONDS = 0.5  # ... auf die ersten 0,5 s
+SAMPLE_DT = 0.1          # Abstand zweier Messzeilen (alle 6 Ticks bei 60 Ticks/s)
+
+
+META_COLUMNS = BASE_COLUMNS + ['variant']   # variant: Spiegelung (nur bei gespiegelten Zeilen, siehe augment)
 
 
 def feature_columns(df):
-    return [c for c in df.columns if c not in BASE_COLUMNS]
+    return [c for c in df.columns if c not in META_COLUMNS]
 
 
 def check_same_features(recordings):
@@ -50,7 +54,8 @@ MIN_ACTION_CLASSES = 3
 def _idle_mask(df):
     """True für Zeilen, die zu einer zu langen Leerlaufphase gehören und über die ersten 0,5 s hinausgehen."""
     drop = pd.Series(False, index=df.index)
-    for _, g in df.sort_values('t').groupby(['match', 'tank']):
+    keys = [k for k in ('match', 'variant', 'tank') if k in df.columns]
+    for _, g in df.sort_values('t').groupby(keys, dropna=False):
         idle = (g['action'] == 0).to_numpy()
         t = g['t'].to_numpy()
         idx = g.index.to_numpy()
@@ -68,9 +73,31 @@ def _idle_mask(df):
     return drop
 
 
+def align_to_decision(df):
+    """Paart jede Aktion mit dem Zustand der vorherigen Messzeile (0,1 s früher).
+
+    Eine Messzeile wird geschrieben, *nachdem* das Spiel die Tasten angewendet hat. Ein Schuss ist dann
+    schon in den Merkmalen zu sehen („Waffe lädt nach“, eigene Kugel unterwegs) – das Modell würde lernen
+    „schieße, wenn die Waffe nachlädt“ und im Spiel nie schießen. Der Bot entscheidet dagegen *vor* seiner
+    Aktion. Deshalb: Merkmale aus der vorherigen Zeile, die vorigen Tasten (``prev_*``) und die Aktion aus
+    der aktuellen. Zeilen ohne direkte Vorgängerzeile (Partiebeginn, nach dem Tod) entfallen.
+    """
+    if df.empty:
+        return df.reset_index(drop=True)
+    feats = [c for c in feature_columns(df) if not c.startswith('prev_')]
+    keys = [k for k in ('match', 'variant', 'tank') if k in df.columns]
+    d = df.sort_values(keys + ['t'])
+    prev = d.groupby(keys, sort=False, dropna=False)[feats + ['t']].shift(1)
+    ok = ((d['t'] - prev['t']) - SAMPLE_DT).abs() < 0.02
+    out = d.copy()
+    out[feats] = prev[feats]
+    return out[ok].reset_index(drop=True)
+
+
 def clean(df):
-    """Entfernt tote/spawn-geschützte Zeilen, lange Leerlaufphasen und NaN."""
-    out = df
+    """Richtet Aktion und Zustand aus (siehe ``align_to_decision``), entfernt tote/spawn-geschützte Zeilen,
+    lange Leerlaufphasen und NaN."""
+    out = align_to_decision(df)
     if 'alive' in out.columns:
         out = out[out['alive'] != 0]
     if 'self_protected' in out.columns:

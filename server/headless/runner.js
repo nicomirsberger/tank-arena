@@ -40,7 +40,9 @@ function parseMatch(cmd) {
     if (policyKind === 'mlp') {
       const model = loadModel(b.model);
       if (!model) throw new Error(`bot ${i}: invalid mlp model`);
-      return { level: 'mlp', policy: createMlpPolicy(model, { greedy: !!b.greedy, label: 'Modell' }) };
+      const temperature = b.temperature === undefined ? undefined : Number(b.temperature);
+      if (temperature !== undefined && !(temperature > 0 && temperature <= 5)) throw new Error(`bot ${i}: temperature must be in (0, 5]`);
+      return { level: 'mlp', policy: createMlpPolicy(model, { greedy: !!b.greedy, temperature, label: 'Modell' }) };
     }
     const level = b.level || 'soldier';
     // Policy erst im Controller bauen, damit Adaptiv an die Kill-Statistik kommt

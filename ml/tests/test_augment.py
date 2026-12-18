@@ -8,7 +8,7 @@ import pytest
 from tankml.augment import (FLIPS, augment_recordings, load_augmented, mirror_action, mirror_file,
                             mirror_keys, mirrored_owner_rows, mirrored_samples)
 from tankml.io import load_recording
-from tankml.prepare import build_dataset
+from tankml.prepare import build_dataset, feature_columns
 from tankml.sim import Simulator
 
 TOL = 2e-3  # aufgezeichnete Merkmale sind auf 4 Stellen gerundet
@@ -122,8 +122,17 @@ def test_build_dataset_adds_mirrored_rows_only_to_training(fixture_path, tmp_pat
     mixed = build_dataset(owner, df_aug=aug, seed=0)
     assert len(mixed.y_val) == len(plain.y_val)
     assert len(mixed.y_test) == len(plain.y_test)
-    assert len(plain.y_train) < len(mixed.y_train) <= 4 * len(plain.y_train)
+    # jede der 3 Spiegelungen bringt so viele Zeilen wie das Original (Varianten werden beim Ausrichten getrennt)
+    assert 3.8 * len(plain.y_train) <= len(mixed.y_train) <= 4 * len(plain.y_train)
     assert np.allclose(mixed.w_train, 1.0)
+
+
+def test_mirrored_rows_carry_their_variant(fixture_path):
+    rec = load_recording(fixture_path)
+    with Simulator() as sim:
+        df = mirrored_samples([rec], sim)
+    assert sorted(df['variant'].unique()) == ['x', 'xy', 'y']
+    assert 'variant' not in feature_columns(df)
 
 
 def test_build_dataset_never_leaks_mirrored_test_matches(fixture_path):

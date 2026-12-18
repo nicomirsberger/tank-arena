@@ -52,13 +52,15 @@ test('ungültiges JSON, unbekannte Befehle, mlp und nicht verfügbare Stufen -> 
   const res = await run([
     '{nope', { cmd: 'dance' },
     { cmd: 'match', seed: 1, seconds: 2, bots: [{ policy: 'mlp', model: {} }] },
+    { cmd: 'match', seed: 1, seconds: 2, bots: [{ policy: 'mlp', model: require('../fixtures/mlp_tiny.json'), temperature: 0 }] },
     // leerer Modellordner: unabhängig davon, ob im Repo schon ein trainiertes models/mirror.json liegt
     { cmd: 'match', seed: 1, seconds: 2, modelsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'leer-')), bots: [{ policy: 'level', level: 'mirror' }] },
     good,
   ]);
-  assert.deepStrictEqual(res.slice(0, 4).map((r) => r.ok), [false, false, false, false]);
-  assert.ok(res.slice(0, 4).every((r) => typeof r.error === 'string'));
-  assert.strictEqual(res[4].ok, true);
+  assert.deepStrictEqual(res.slice(0, 5).map((r) => r.ok), [false, false, false, false, false]);
+  assert.ok(res.slice(0, 5).every((r) => typeof r.error === 'string'));
+  assert.match(res[3].error, /temperature/);
+  assert.strictEqual(res[5].ok, true);
 });
 
 test('Teams und Überleben laufen durch', async () => {

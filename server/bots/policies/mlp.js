@@ -6,8 +6,8 @@ const fs = require('fs');
 const { FEATURE_NAMES, FEATURES_VERSION } = require('../features');
 const { ACTION_COUNT } = require('../actions');
 
-/** Temperatur des Mirror im Spiel; auch Voreinstellung im Headless-Runner (Turnier, Evolution misst denselben Bot). */
-const MIRROR_TEMPERATURE = 0.5;
+/** Temperatur des Mirror im Spiel (1 = so oft wie der Besitzer; kleiner unterdrückt seltene Aktionen wie Feuern); auch Voreinstellung im Headless-Runner. */
+const MIRROR_TEMPERATURE = 1.0;
 
 const isNumArray = (a, n) => Array.isArray(a) && a.length === n && a.every((v) => typeof v === 'number' && Number.isFinite(v));
 

@@ -95,3 +95,27 @@ def test_build_dataset_needs_three_action_classes(df):
     owner['action'] = np.where(np.arange(len(owner)) % 2 == 0, 2, 3)   # nur zwei Aktionen
     with pytest.raises(ValueError, match='mindestens 3 verschiedene Aktionen'):
         build_dataset(owner, seed=0)
+
+
+def test_align_to_decision_pairs_action_with_previous_state():
+    from tankml.prepare import align_to_decision
+    d = pd.DataFrame({
+        'match': ['a'] * 5 + ['b'], 't': [0.1, 0.2, 0.3, 0.6, 0.7, 0.2], 'tank': [1] * 6,
+        'name': 'N', 'kind': 'human', 'level': None, 'action': [0, 1, 2, 3, 4, 5], 'keys': 0,
+        'feat_a': [10.0, 20.0, 30.0, 60.0, 70.0, 99.0], 'prev_fire': [0.0, 0.0, 1.0, 0.0, 1.0, 0.0],
+    })
+    out = align_to_decision(d).sort_values(['match', 't']).reset_index(drop=True)
+    # Lücke (0.3 -> 0.6, z. B. tot) und erste Zeile je Partie/Panzer entfallen
+    assert out['t'].tolist() == [0.2, 0.3, 0.7]
+    assert out['action'].tolist() == [1, 2, 4]
+    assert out['feat_a'].tolist() == [10.0, 20.0, 60.0]       # Zustand 0,1 s vorher
+    assert out['prev_fire'].tolist() == [0.0, 1.0, 1.0]       # vorige Tasten bleiben (gehören schon zur Entscheidung)
+
+
+def test_clean_removes_shot_leak(df):
+    """Ohne Ausrichtung zeigt jede Feuer-Zeile schon „Waffe lädt nach“ – danach nicht mehr."""
+    raw_fire = df[df['action'] % 2 == 1]
+    assert raw_fire['self_cooldown_ready'].mean() < 0.1
+    fire = clean(df)
+    fire = fire[fire['action'] % 2 == 1]
+    assert len(fire) and fire['self_cooldown_ready'].mean() > 0.5

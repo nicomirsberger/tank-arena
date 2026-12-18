@@ -145,12 +145,13 @@ def augment_recordings(paths, out_dir, sim, flips=FLIPS):
 
 
 def load_augmented(paths):
-    """Lädt gespiegelte Aufzeichnungen; die Spalte ``match`` enthält die ID der Original-Partie."""
+    """Lädt gespiegelte Aufzeichnungen; ``match`` = ID der Original-Partie, ``variant`` = Spiegelung."""
     frames = []
     for path in paths:
         rec = load_recording(path)
         df = rec.samples.copy()
         df['match'] = rec.header.get('mirrorOf', Path(path).stem)
+        df['variant'] = rec.header.get('mirror', '')   # x / y / xy – beim Ausrichten getrennt halten
         frames.append(df)
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
