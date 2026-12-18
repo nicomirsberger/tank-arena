@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tankml.config import OWNER_NAME
 from tankml.io import load_recording
 from tankml.prepare import (bot_rows, build_dataset, check_same_features, class_weights, clean, fit_scaler,
                             select_features, select_owner, split_by_match)
@@ -15,7 +16,8 @@ def df(fixture_path):
 
 
 def test_select_owner_missing_raises_german_error(df):
-    with pytest.raises(ValueError, match="Keine Daten für Spieler 'Spieler'.*Bot Rookie 1"):
+    # Voreinstellung ist config.OWNER_NAME (vom Besitzer gesetzt); im Fixture spielen nur Bots
+    with pytest.raises(ValueError, match=f"Keine Daten für Spieler '{OWNER_NAME}'.*Bot Rookie 1"):
         select_owner(df)
 
 

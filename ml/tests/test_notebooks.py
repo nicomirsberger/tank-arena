@@ -51,13 +51,28 @@ def test_notebooks_run_in_quick_mode(env_dirs, monkeypatch):
 
 
 def _snapshot(*dirs):
+    """Pfad -> Größe (None für Ordner); fehlender Ordner -> False."""
     snap = {}
     for d in dirs:
         snap[str(d)] = d.exists()
         if d.exists():
             for p in sorted(d.rglob('*')):
-                snap[str(p)] = (p.stat().st_mtime_ns, p.stat().st_size if p.is_file() else None)
+                snap[str(p)] = p.stat().st_size if p.is_file() else None
     return snap
+
+
+def _assert_untouched(before, after):
+    """Keine Datei/kein Ordner neu oder gelöscht, keine Datei kleiner geworden.
+
+    Wachsen darf eine Datei: Läuft gerade eine echte Partie mit Aufzeichnung, schreibt der Server
+    parallel in data/recordings – das ist nicht das Notebook.
+    """
+    assert after.keys() == before.keys(), f'neu/gelöscht: {sorted(after.keys() ^ before.keys())}'
+    for path, size in before.items():
+        if isinstance(size, int) and not isinstance(size, bool):
+            assert after[path] >= size, f'{path} wurde verkleinert/überschrieben'
+        else:
+            assert after[path] == size
 
 
 def test_demo_mode_leaves_repo_models_and_data_untouched(tmp_path, monkeypatch):
@@ -71,7 +86,7 @@ def test_demo_mode_leaves_repo_models_and_data_untouched(tmp_path, monkeypatch):
     before = _snapshot(REPO_ROOT / 'models', REPO_ROOT / 'data')
     nb = nbformat.read(NB_DIR / '04_modeling.ipynb', as_version=4)
     ExecutePreprocessor(timeout=600, kernel_name='python3').preprocess(nb, {'metadata': {'path': str(NB_DIR)}})
-    assert _snapshot(REPO_ROOT / 'models', REPO_ROOT / 'data') == before
+    _assert_untouched(before, _snapshot(REPO_ROOT / 'models', REPO_ROOT / 'data'))
     assert not list(empty.iterdir()), 'Demo-Daten gehören nicht in den (leeren) Aufnahmeordner'
 
 

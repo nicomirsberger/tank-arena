@@ -272,6 +272,11 @@ python ml/scripts/evaluate.py --owner "Dein Name"
 Optional: `python ml/scripts/generate_bot_data.py --matches 20` erzeugt Übungsdaten aus Bot-gegen-Bot-Partien
 (Standard-Ziel `data/recordings`, mit `--out` einen anderen Ordner wählen, damit deine eigenen Aufzeichnungen
 unberührt bleiben). Mit `--with-bots` mischt `train_mirror.py` Zeilen der **Soldat**-Bots (mit kleinem Gewicht) bei.
+
+**Spiegeln:** `train_mirror.py` spiegelt deine Partien automatisch (links/rechts, oben/unten und um 180° gedreht),
+aus jeder Partie werden so drei zusätzliche fürs Training. Das Spiel rechnet die Merkmale dafür neu aus; die
+gespiegelten Dateien liegen nur kurz in einem Temp-Ordner, `data/` bleibt unverändert. Validierung und Test
+bestehen weiter nur aus echten Partien. Mit `--no-mirror` schaltest du das ab; in Notebook 04 heißt der Schalter `MIRROR`.
 Ein Neustart des Servers ist nicht nötig: Er lädt die Modelle beim Partiestart und bei „Zurück zur Lobby“ neu,
 dann sind Spiegel und Elite in der Lobby wählbar.
 

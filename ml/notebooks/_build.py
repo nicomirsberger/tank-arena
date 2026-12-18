@@ -311,6 +311,24 @@ ds_mix = build_dataset(owner_df, bots_df if len(bots_df) else None, bot_weight=0
 print(f'Nur Besitzer : {len(ds.y_train)} Trainingszeilen')
 print(f'Mit Bot-Daten: {len(ds_mix.y_train)} Trainingszeilen, Gewichtssumme {ds_mix.w_train.sum():.0f}')
 print(f'Test unverändert: {len(ds.y_test)} = {len(ds_mix.y_test)} Zeilen')'''),
+        new_markdown_cell('## Datenanreicherung durch Spiegeln\n\n'
+                          'Die Arena ist links/rechts und oben/unten symmetrisch. Spiegelt man eine ganze Partie, entsteht eine genauso gültige Partie – '
+                          'nur dass aus „links drehen“ „rechts drehen“ wird (bei der 180°-Drehung bleibt die Drehrichtung gleich). '
+                          'Aus jeder eigenen Partie werden so **drei zusätzliche**. Die Merkmale rechnet dabei das Spiel selbst neu aus (Headless-Runner), '
+                          'damit Wandabstände und Gegnerwinkel genau stimmen.\n\n'
+                          '**Kein Datenleck:** Gespiegelte Zeilen behalten die Partie-ID ihrer Quelle und kommen nur für Trainings-Partien dazu. '
+                          'Validierung und Test bleiben echte, ungespiegelte Partien.'),
+        new_code_cell('''\
+from tankml.augment import mirrored_owner_rows
+from tankml.sim import Simulator
+
+with Simulator() as sim:
+    aug_df = mirrored_owner_rows(recs, owner_df, sim)
+ds_aug = build_dataset(owner_df, seed=0, df_aug=aug_df)
+print(f'Gespiegelte Zeilen insgesamt: {len(aug_df)}')
+print(f'Ohne Spiegeln: {len(ds.y_train)} Trainingszeilen')
+print(f'Mit Spiegeln : {len(ds_aug.y_train)} Trainingszeilen (ca. das Vierfache)')
+print(f'Test unverändert: {len(ds.y_test)} = {len(ds_aug.y_test)} Zeilen')'''),
         new_markdown_cell('''\
 ## Fazit
 
@@ -330,12 +348,20 @@ def nb04():
                            "# True: eine vorhandene models/elite.json (z. B. aus einem langen Lauf mit train_elite.py) darf ersetzt werden\n"
                            "OVERWRITE_ELITE = False\n"))
     c += [
-        new_markdown_cell('## Datensatz\n\nDerselbe Aufbau wie in Notebook 03.'),
+        new_markdown_cell('## Datensatz\n\nDerselbe Aufbau wie in Notebook 03, standardmäßig mit den gespiegelten Partien (`MIRROR = True`).'),
         new_code_cell('''\
 from tankml.prepare import build_dataset
 
+from tankml.augment import mirrored_owner_rows
+from tankml.sim import Simulator
+
 WITH_BOTS = False   # True: Soldat-Bot-Daten mit kleinem Gewicht beimischen
-ds = build_dataset(owner_df, bots_df if (WITH_BOTS and len(bots_df)) else None, bot_weight=0.3, seed=0)
+MIRROR = True       # True: gespiegelte Varianten der eigenen Partien dazunehmen (nur im Training, siehe Notebook 03)
+aug_df = None
+if MIRROR:
+    with Simulator() as sim:
+        aug_df = mirrored_owner_rows(recs, owner_df, sim)
+ds = build_dataset(owner_df, bots_df if (WITH_BOTS and len(bots_df)) else None, bot_weight=0.3, seed=0, df_aug=aug_df)
 print(f'Training {ds.X_train.shape}, Validierung {ds.X_val.shape}, Test {ds.X_test.shape}')'''),
         new_markdown_cell('## Basislinie\n\nBevor wir ein Netz bewerten, brauchen wir einen Maßstab: Wie gut wäre ein Modell, das **immer die häufigste Aktion** der Trainingsdaten sagt? '
                           'Ein Netz muss diese Zahl deutlich übertreffen, sonst hat es nichts Sinnvolles gelernt.'),
@@ -376,7 +402,7 @@ from tankml.export import export_mlp
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': OWNER_NAME,
         'samples': int(len(ds.y_train)), 'valAccuracy': val['accuracy'], 'testAccuracy': test['accuracy'],
-        'testTop3': test['top3'], 'baseline': base, 'withBots': WITH_BOTS, 'demo': DEMO}
+        'testTop3': test['top3'], 'baseline': base, 'withBots': WITH_BOTS, 'mirrored': MIRROR, 'demo': DEMO}
 if (MODELS_DIR / 'mirror.json').is_file():
     print('Hinweis: Eine vorhandene mirror.json wird durch das neu trainierte Modell ersetzt.')
 mirror = export_mlp(clf, ds.features, ds.mean, ds.std, MODELS_DIR / 'mirror.json', meta,
@@ -485,9 +511,17 @@ class ExportedModel:
 
 
 with_bots = bool(mirror['meta'].get('withBots', False))   # so wie in Notebook 04 trainiert
-ds = build_dataset(owner_df, bots_df if (with_bots and len(bots_df)) else None, bot_weight=0.3, seed=0)
-print('Mirror wurde', 'mit' if with_bots else 'ohne', 'Bot-Daten trainiert; der Datensatz wird entsprechend gebaut.')
-assert ds.features == mirror['features'], 'Merkmalsliste weicht vom gespeicherten Modell ab (andere Daten/WITH_BOTS?)'
+mirrored = bool(mirror['meta'].get('mirrored', False))
+aug_df = None
+if mirrored:
+    from tankml.augment import mirrored_owner_rows
+    from tankml.sim import Simulator
+    with Simulator() as sim:
+        aug_df = mirrored_owner_rows(recs, owner_df, sim)
+ds = build_dataset(owner_df, bots_df if (with_bots and len(bots_df)) else None, bot_weight=0.3, seed=0, df_aug=aug_df)
+print('Mirror wurde', 'mit' if with_bots else 'ohne', 'Bot-Daten und', 'mit' if mirrored else 'ohne',
+      'Spiegelung trainiert; der Datensatz wird entsprechend gebaut (Test = nur echte Partien).')
+assert ds.features == mirror['features'], 'Merkmalsliste weicht vom gespeicherten Modell ab (andere Daten/WITH_BOTS/MIRROR?)'
 res = evaluate_classifier(ExportedModel(mirror), ds.X_test, ds.y_test)
 base = baseline_majority(ds.y_train, ds.y_test)
 print(f'Genauigkeit  : {res["accuracy"]:.1%}')

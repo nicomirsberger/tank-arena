@@ -10,7 +10,9 @@ from tankml.config import ACTION_LABELS, MODELS_DIR, OWNER_NAME, RECORDINGS_DIR 
 from tankml.export import export_mlp  # noqa: E402
 from tankml.io import load_all  # noqa: E402
 from tankml.model import baseline_majority, evaluate_classifier, train_mlp  # noqa: E402
+from tankml.augment import mirrored_owner_rows  # noqa: E402
 from tankml.prepare import bot_rows, build_dataset, check_same_features, select_owner  # noqa: E402
+from tankml.sim import Simulator  # noqa: E402
 
 
 def main():
@@ -21,6 +23,8 @@ def main():
     ap.add_argument('--data', default=str(RECORDINGS_DIR), help='Ordner mit Aufzeichnungen')
     ap.add_argument('--out', default=str(MODELS_DIR / 'mirror.json'))
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--no-mirror', action='store_true',
+                    help='Aufzeichnungen nicht spiegeln (Standard: links/rechts, oben/unten und 180° gespiegelt dazunehmen)')
     args = ap.parse_args()
 
     try:
@@ -30,21 +34,33 @@ def main():
         check_same_features(recs)
         owner = select_owner(df, args.owner)
         bots = bot_rows(df) if args.with_bots else None   # nur Soldat-Bots, nie andere Menschen
-        ds = build_dataset(owner, bots, bot_weight=args.bot_weight, seed=args.seed)
+        aug = None
+        if not args.no_mirror:
+            print(f'Spiegle {owner["match"].nunique()} eigene Partien (3 Varianten je Partie) ...')
+            with Simulator() as sim:
+                aug = mirrored_owner_rows(recs, owner, sim)
+        ds = build_dataset(owner, bots, bot_weight=args.bot_weight, seed=args.seed, df_aug=aug)
     except ValueError as err:
         print(f'Fehler: {err}', file=sys.stderr)
+        return 1
+    except RuntimeError as err:
+        print(f'Fehler beim Spiegeln (Headless-Runner): {err}', file=sys.stderr)
         return 1
 
     clf = train_mlp(ds, seed=args.seed)
     val, test = evaluate_classifier(clf, ds.X_val, ds.y_val), evaluate_classifier(clf, ds.X_test, ds.y_test)
     base = baseline_majority(ds.y_train, ds.y_test)
+    if aug is not None:
+        print('Trainingsbeispiele enthalten die gespiegelten Varianten der Trainings-Partien; '
+              'Validierung und Test sind nur echte Partien.')
     print(f'Trainingsbeispiele: {len(ds.y_train)}, Validierung: {len(ds.y_val)}, Test: {len(ds.y_test)}')
     print(f'Genauigkeit Validierung: {val["accuracy"]:.3f}')
     print(f'Genauigkeit Test: {test["accuracy"]:.3f} (Top-3: {test["top3"]:.3f})')
     print(f'Basislinie (häufigste Aktion "{ACTION_LABELS[int(max(set(ds.y_train), key=list(ds.y_train).count))]}"): {base:.3f}')
     meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': args.owner,
             'samples': int(len(ds.y_train)), 'valAccuracy': val['accuracy'], 'testAccuracy': test['accuracy'],
-            'testTop3': test['top3'], 'baseline': base, 'withBots': bool(args.with_bots)}
+            'testTop3': test['top3'], 'baseline': base, 'withBots': bool(args.with_bots),
+            'mirrored': not args.no_mirror}
     export_mlp(clf, ds.features, ds.mean, ds.std, args.out, meta, features_version=recs[0].header.get('featuresVersion', 1))
     print(f'Modell gespeichert: {args.out}')
     return 0

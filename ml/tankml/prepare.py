@@ -130,13 +130,24 @@ class Dataset:
     std: np.ndarray
 
 
-def build_dataset(df_owner, df_bots=None, bot_weight=0.3, test=0.2, val=0.1, seed=0, balance=False):
-    """Bereinigt, splittet nach Partie und skaliert. Bot-Daten (optional) nur im Training, mit kleinerem Gewicht."""
+def build_dataset(df_owner, df_bots=None, bot_weight=0.3, test=0.2, val=0.1, seed=0, balance=False,
+                  df_aug=None, aug_weight=1.0):
+    """Bereinigt, splittet nach Partie und skaliert.
+
+    Bot-Daten (optional) nur im Training, mit kleinerem Gewicht. Gespiegelte Zeilen des Besitzers
+    (``df_aug``, siehe ``tankml.augment``) werden nur für Partien aufgenommen, die im Training liegen –
+    Validierung und Test bleiben echte, ungespiegelte Daten.
+    """
     owner = clean(df_owner)
     if owner.empty:
         raise ValueError('Nach der Bereinigung sind keine Daten des Spielers übrig.')
     train, val_df, test_df = split_by_match(owner, test, val, seed)
     w = np.ones(len(train))
+    if df_aug is not None and len(df_aug):
+        aug = clean(df_aug)
+        aug = aug[aug['match'].isin(train['match'].unique())]
+        train = pd.concat([train, aug], ignore_index=True)
+        w = np.concatenate([w, np.full(len(aug), float(aug_weight))])
     if df_bots is not None and len(df_bots):
         bots = clean(df_bots)
         bots = bots[~bots['match'].isin(owner['match'].unique())]
