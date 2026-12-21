@@ -101,7 +101,8 @@ def grid_search(df_owner, df_aug, grid, df_bots=None, bot_weight=0.3, params=Non
                 on_result=None):
     """Probiert alle Kombinationen aus `grid` ({Name: [Werte]}) per Kreuzvalidierung aus.
 
-    -> DataFrame (Spalten ``params`` + je Grid-Parameter + ``macro_f1_mean, macro_f1_std, accuracy_mean`` u. a.),
+    -> DataFrame (Spalten ``params`` + je Grid-Parameter + ``macro_f1_mean, macro_f1_std, accuracy_mean`` u. a.;
+    ``summary`` = vollständiges ``summarize``-Ergebnis der Kombination),
     absteigend nach CV-Macro-F1. `on_result(i, n, zeile)` meldet den Fortschritt."""
     owner, aug, bots = _prepared(df_owner, df_aug, df_bots)
     keys = list(grid)
@@ -113,7 +114,7 @@ def grid_search(df_owner, df_aug, grid, df_bots=None, bot_weight=0.3, params=Non
         row = {'params': combo, **{key: (str(v) if isinstance(v, tuple) else v) for key, v in combo.items()},
                'macro_f1_mean': s['macro_f1'][0], 'macro_f1_std': s['macro_f1'][1],
                'accuracy_mean': s['accuracy'][0], 'balanced_accuracy_mean': s['balanced_accuracy'][0],
-               'fire_f1_mean': s['fire_f1'][0]}
+               'fire_f1_mean': s['fire_f1'][0], 'summary': s}
         rows.append(row)
         if on_result:
             on_result(i + 1, len(combos), row)

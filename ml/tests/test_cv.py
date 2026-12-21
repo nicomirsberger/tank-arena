@@ -1,37 +1,17 @@
 """Kreuzvalidierung nach Partie, Grid-Search und Lernkurve (Fixture-Partien, kleine Netze)."""
-import json
-import shutil
-
 import numpy as np
+import pandas as pd
 import pytest
 
-from helpers import make_owner_recordings
+from helpers import OWNER as _OWNER, write_recordings
 from tankml.config import REPO_ROOT
+from tankml.io import load_recording
 from tankml.cv import cross_validate, grid_search, learning_curve, summarize
 from tankml.io import load_all
 from tankml.prepare import clean, select_owner
 
-FIXTURE = REPO_ROOT / 'test' / 'fixtures' / 'fixture_recording.jsonl'
-OWNER = 'Tester'
+OWNER = _OWNER
 FAST = {'hidden': (8,), 'max_iter': 30}
-
-
-def write_recordings(d, n=7, tiny=True):
-    """`n` Kopien der Fixture (= `n` Partien) plus eine Partie mit nur 5 auswertbaren Zeilen; Panzer 2 = Besitzer."""
-    d.mkdir(parents=True, exist_ok=True)
-    for i in range(n):
-        shutil.copy(FIXTURE, d / f'm{i}.jsonl')
-    if tiny:
-        lines = FIXTURE.read_text(encoding='utf-8').splitlines()
-        keep, samples = [lines[0]], 0
-        for line in lines[1:]:
-            obj = json.loads(line)
-            if obj.get('type') == 'sample' and obj['tank'] == 2 and obj['t'] > 2.15 and samples < 6:   # nach Spawnschutz
-                keep.append(line)
-                samples += 1
-        (d / 'tiny.jsonl').write_text('\n'.join(keep) + '\n', encoding='utf-8')
-    make_owner_recordings(d, OWNER, tank_id=2)
-    return d
 
 
 @pytest.fixture(scope='module')
@@ -92,3 +72,23 @@ def test_learning_curve_monotone_rows(owner_df):
     assert lc['n_rows'].is_monotonic_increasing and lc['n_rows'].iloc[0] < lc['n_rows'].iloc[-1]
     assert lc['n_matches'].is_monotonic_increasing
     assert np.isfinite(lc[['macro_f1_mean', 'macro_f1_std', 'accuracy_mean']].to_numpy()).all()
+
+
+def test_augmentation_only_from_training_matches():
+    """Verschiedene Partien (Fixture zeitlich zerteilt); Partie i hat (i+1) Spiegel-Varianten. n_train muss genau
+    die Trainingszeilen plus deren Spiegelungen zählen – nie Spiegelungen der Testpartien."""
+    d = load_recording(REPO_ROOT / 'test' / 'fixtures' / 'fixture_recording.jsonl').samples.copy()
+    d = d[d['tank'] == 2].copy()
+    d['match'] = 'p' + (d['t'] // 3).astype(int).astype(str)
+    order = sorted(d['match'].unique())
+    aug = pd.concat([d[d['match'] == m].assign(variant=f'v{j}') for i, m in enumerate(order) for j in range(i + 1)],
+                    ignore_index=True)
+    sizes = clean(d).groupby('match').size()
+    copies = {m: i + 1 for i, m in enumerate(order)}
+    aug_sizes = clean(aug).groupby('match').size()
+    assert all(aug_sizes[m] == copies[m] * sizes[m] for m in order)
+    res = cross_validate(d, df_aug=aug, params=FAST, k=3, min_rows=10)
+    for _, row in res.iterrows():
+        train_m = [m for m in sizes.index if m not in row['test_matches']]
+        assert row['n_train'] == sum(sizes[m] * (1 + copies[m]) for m in train_m)
+        assert row['n_test'] == sum(sizes[m] for m in row['test_matches'])

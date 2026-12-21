@@ -3,7 +3,7 @@ import csv
 import importlib.util
 
 from tankml.config import REPO_ROOT
-from test_cv import write_recordings
+from helpers import write_recordings
 
 COLUMNS = ['variant', 'macro_f1_mean', 'macro_f1_std', 'accuracy_mean', 'balanced_accuracy_mean', 'fire_f1_mean']
 

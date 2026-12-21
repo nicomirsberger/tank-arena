@@ -45,7 +45,17 @@ def _balanced(r, s):
 
 
 def classification_metrics(y_true, proba, classes):
-    """Alle Kennzahlen für wahre Aktionen `y_true` und Wahrscheinlichkeiten `proba` (Spalten = `classes`)."""
+    """Alle Kennzahlen für wahre Aktionen `y_true` und Wahrscheinlichkeiten `proba` (Spalten = `classes`).
+
+    - ``macro_f1`` (und ``macro_f1`` der Teilaufgaben): scikit-learn-Standard, d. h. ungewichtetes Mittel der F1-Werte
+      über die Aktionen, die in `y_true` oder in der Vorhersage vorkommen (y_true ∪ y_pred). Aktionen, die weder
+      vorkommen noch vorhergesagt werden, zählen nicht mit.
+    - ``balanced_accuracy``: Mittel des Recalls über die Aktionen mit Support > 0 (wie scikit-learn).
+    - ``per_class`` (18 Zeilen) und ``confusion`` (18×18) umfassen immer alle 18 Aktionen
+      (``labels=range(18)``, ``zero_division=0``); nicht vorkommende Aktionen stehen dort mit 0.
+    - Aktionen, die das Modell nicht kennt (fehlen in `classes`), haben Wahrscheinlichkeit 0; Log-Loss wird mit
+      eps = 1e-15 geclippt und bleibt endlich.
+    """
     y = np.asarray(y_true, dtype=int)
     P = full_proba(proba, classes)
     pred = P.argmax(axis=1)

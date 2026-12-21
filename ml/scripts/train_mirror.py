@@ -19,7 +19,7 @@ from tankml.io import load_all  # noqa: E402
 from tankml.metrics import classification_metrics, to_json  # noqa: E402
 from tankml.model import baseline_majority, evaluate_classifier, train_mlp  # noqa: E402
 from tankml.augment import mirrored_owner_rows  # noqa: E402
-from tankml.prepare import bot_rows, build_dataset, check_same_features, select_owner  # noqa: E402
+from tankml.prepare import bot_rows, build_dataset, check_same_features, clean, select_owner, split_by_match  # noqa: E402
 from tankml.sim import Simulator  # noqa: E402
 
 # Hyperparameter-Suche: 4 x 3 x 3 = 36 Kombinationen (je k Folds); --grid-small: 2 x 2 x 2 = 8
@@ -31,12 +31,16 @@ TABLE = [('Genauigkeit', 'accuracy'), ('Balanced Accuracy', 'balanced_accuracy')
          ('F1 Feuern', 'fire_f1'), ('Log-Loss', 'log_loss'), ('Top-3', 'top3')]
 
 
-def print_table(test, cv):
-    """Kennzahlen als Tabelle: Testpartien und Kreuzvalidierung (Mittel ± Std)."""
-    print(f'{"Kennzahl":<18} {"Test":>7}   {"Kreuzvalidierung":>17}')
+def print_table(test, cv, used_for_selection=False):
+    """Kennzahlen als Tabelle: Testpartien und Kreuzvalidierung (Mittel ± Std).
+
+    Nach --tune wurde mit der CV die beste Kombination ausgewählt; ihr Wert ist dadurch leicht optimistisch.
+    Ehrlich unabhängig sind dann nur die Testkennzahlen."""
+    head = 'CV (zur Auswahl genutzt)' if used_for_selection else 'Kreuzvalidierung'
+    print(f'{"Kennzahl":<18} {"Test":>7}   {head:>24}')
     for label, key in TABLE:
         cv_txt = f'{cv[key][0]:.3f} ± {cv[key][1]:.3f}' if cv else '–'
-        print(f'{label:<18} {test[key]:>7.3f}   {cv_txt:>17}')
+        print(f'{label:<18} {test[key]:>7.3f}   {cv_txt:>24}')
 
 
 def main(argv=None):
@@ -77,27 +81,33 @@ def main(argv=None):
             print(f'Spiegle {owner["match"].nunique()} Partien (3 Varianten je Partie) ...')
             with Simulator() as sim:
                 aug = mirrored_owner_rows(recs, owner, sim)
+        # Finaler Split zuerst (gleiche Logik und Seed wie build_dataset): Suche und Kreuzvalidierung sehen die
+        # Testpartien nie – weder als Test- noch als Trainingspartie. Sonst wären die Testkennzahlen geschönt.
+        test_matches = sorted(split_by_match(clean(owner), seed=args.seed)[2]['match'].unique())
+        dev = owner[~owner['match'].isin(test_matches)]
+        dev_aug = aug[~aug['match'].isin(test_matches)] if aug is not None else None
         cv_kw = dict(df_bots=bots, bot_weight=args.bot_weight, k=args.k, min_rows=args.min_rows, seed=args.seed)
         params = dict(base_params)
+        cv = None
         if args.tune:
             grid = GRID_SMALL if args.grid_small else GRID
             n = 1
             for v in grid.values():
                 n *= len(v)
-            print(f'Hyperparameter-Suche: {n} Kombinationen x {args.k} Folds ...')
+            print(f'Hyperparameter-Suche: {n} Kombinationen x {args.k} Folds (ohne die {len(test_matches)} Testpartien) ...')
             report = lambda i, total, row: print(  # noqa: E731
                 f'  {i:>2}/{total}: {row["params"]} -> Macro-F1 {row["macro_f1_mean"]:.3f} ± {row["macro_f1_std"]:.3f}',
                 flush=True)
-            tuning = grid_search(owner, aug, grid, params=base_params, on_result=report, **cv_kw)
+            tuning = grid_search(dev, dev_aug, grid, params=base_params, on_result=report, **cv_kw)
             out.parent.mkdir(parents=True, exist_ok=True)
-            tuning.drop(columns=['params']).to_csv(out.parent / 'mirror_tuning.csv', index=False)
+            tuning.drop(columns=['params', 'summary']).to_csv(out.parent / 'mirror_tuning.csv', index=False)
             print(f'Suchergebnisse gespeichert: {out.parent / "mirror_tuning.csv"}')
             params = {**base_params, **tuning.loc[0, 'params']}
+            cv = tuning.loc[0, 'summary']
             print(f'Beste Kombination: {tuning.loc[0, "params"]} (CV-Macro-F1 {tuning.loc[0, "macro_f1_mean"]:.3f})')
-        cv = None
-        if args.cv or args.tune:
-            print(f'Kreuzvalidierung nach Partie ({args.k} Folds) ...')
-            cv = summarize(cross_validate(owner, aug, params=params, **cv_kw))
+        elif args.cv:
+            print(f'Kreuzvalidierung nach Partie ({args.k} Folds, ohne die {len(test_matches)} Testpartien) ...')
+            cv = summarize(cross_validate(dev, dev_aug, params=params, **cv_kw))
         ds = build_dataset(owner, bots, bot_weight=args.bot_weight, seed=args.seed, df_aug=aug)
     except ValueError as err:
         print(f'Fehler: {err}', file=sys.stderr)
@@ -115,7 +125,7 @@ def main(argv=None):
               'Validierung und Test sind nur echte Partien.')
     print(f'Trainingsbeispiele: {len(ds.y_train)}, Validierung: {len(ds.y_val)}, Test: {len(ds.y_test)}')
     print(f'Genauigkeit Validierung: {val["accuracy"]:.3f}')
-    print_table(test, cv)
+    print_table(test, cv, used_for_selection=args.tune)
     print(f'Basislinie (häufigste Aktion "{ACTION_LABELS[int(max(set(ds.y_train), key=list(ds.y_train).count))]}"): {base:.3f}')
     hp = clf.hyperparams_
     meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': args.owner or 'alle Menschen',
@@ -127,6 +137,7 @@ def main(argv=None):
         meta.update(cvMacroF1=cv['macro_f1'][0], cvMacroF1Std=cv['macro_f1'][1], cvAccuracy=cv['accuracy'][0])
     export_mlp(clf, ds.features, ds.mean, ds.std, out, meta, features_version=recs[0].header.get('featuresVersion', 1))
     metrics = {'test': test, 'cv': {k: list(v) for k, v in cv.items()} if cv else None, 'baseline': base,
+               'cv_used_for_selection': bool(args.tune), 'test_matches': test_matches,
                'params': {**hp, 'hidden': list(hp['hidden'])}, 'k': args.k if cv else None}
     (out.parent / 'mirror_metrics.json').write_text(json.dumps(metrics, indent=1, ensure_ascii=False), encoding='utf-8')
     print(f'Modell gespeichert: {out}')

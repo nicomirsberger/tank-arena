@@ -6,7 +6,7 @@ import json
 import pytest
 
 from tankml.config import REPO_ROOT
-from test_cv import write_recordings
+from helpers import write_recordings
 
 FAST = ['--no-mirror', '--max-iter', '20', '--owner', 'Tester']
 
@@ -61,3 +61,32 @@ def test_full_grid_has_36_combinations():
     for v in mod.GRID.values():
         n *= len(v)
     assert n == 36 and mod.GRID['alpha'] == [0.3, 1.0, 3.0, 10.0]
+
+
+@pytest.mark.parametrize('mode', [['--tune', '--grid-small'], ['--cv']])
+def test_no_final_test_match_in_cv(rec_dir, tmp_path, monkeypatch, capsys, mode):
+    """Kein Datenleck: Die Testpartien des finalen Splits tauchen weder in der Suche noch in der CV als Testpartie
+    auf (und lernen dort auch nicht mit)."""
+    import tankml.cv as cvmod
+    from tankml.io import load_all
+    from tankml.prepare import clean, select_owner, split_by_match
+    seen_test, seen_all = set(), set()
+    orig = cvmod._cv
+
+    def spy(owner, *a, **kw):
+        seen_all.update(owner['match'].unique())
+        res = orig(owner, *a, **kw)
+        for ms in res['test_matches']:
+            seen_test.update(ms)
+        return res
+    monkeypatch.setattr(cvmod, '_cv', spy)
+    out = tmp_path / 'mirror.json'
+    assert _load().main(['--data', str(rec_dir), '--out', str(out), '--k', '2', *mode, *FAST]) == 0
+    m = json.loads((tmp_path / 'mirror_metrics.json').read_text(encoding='utf-8'))
+    _, df = load_all(rec_dir)
+    final_test = set(split_by_match(clean(select_owner(df, 'Tester')), seed=0)[2]['match'])
+    assert set(m['test_matches']) == final_test and final_test
+    assert seen_test and not (seen_test & final_test) and not (seen_all & final_test)
+    assert m['cv_used_for_selection'] is ('--tune' in mode)
+    text = capsys.readouterr().out
+    assert ('CV (zur Auswahl genutzt)' in text) is ('--tune' in mode)
