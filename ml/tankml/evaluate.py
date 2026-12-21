@@ -25,7 +25,7 @@ def wilson_ci(wins, n, z=1.96):
     return (max(0.0, centre - half), min(1.0, centre + half))
 
 
-def tournament(sim, entrants, seeds, seconds=120):
+def tournament(sim, entrants, seeds, seconds=120, models_dir=None):
     """Jeder spielt gegen jeden Duelle auf allen Seeds, mit beiden Startplätzen (Seite A und B).
     Siege zählen über beide Startplätze zusammen. Sieger eines Duells = mehr Abschüsse; gleiche Abschüsse = Unentschieden.
     Eine Zeile je geordnetem Paar (entrant, opponent): Siege, Niederlagen, Unentschieden,
@@ -34,7 +34,8 @@ def tournament(sim, entrants, seeds, seconds=120):
     if len(entrants) < 2 or not seeds:
         raise ValueError('Mindestens zwei Teilnehmer und ein Seed nötig.')
     order = list(permutations(entrants, 2))  # (a, b): a auf Startplatz 1, b auf Platz 2
-    jobs = [{'bots': [entrants[a], entrants[b]], 'seed': s, 'seconds': seconds} for a, b in order for s in seeds]
+    extra = {'models_dir': str(models_dir)} if models_dir is not None else {}   # Adaptiv lädt Spiegel/Elite von dort
+    jobs = [{'bots': [entrants[a], entrants[b]], 'seed': s, 'seconds': seconds, **extra} for a, b in order for s in seeds]
     results = sim.map(jobs)
     tally = {pair: [0, 0, 0] for pair in order}  # Siege, Niederlagen, Unentschieden aus Sicht des ersten
     for (a, b), res in zip([p for p in order for _ in seeds], results):
@@ -145,8 +146,9 @@ def _num(v):
     return None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
 
 
-def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None):
+def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None, elo=None):
     """Stellt progress.json zusammen. `win_table` = Ergebnis von tournament() (optional).
+    `elo` = DataFrame (entrant, elo, ci_lo, ci_hi) aus elo_bootstrap() (optional).
     Mirror-Zahlen kommen aus models/mirror.json (meta), der Elite-Verlauf aus models/elite_history.json."""
     models_dir = Path(models_dir)
     meta = ((_read_json(models_dir / 'mirror.json') or {}).get('meta')) or {}
@@ -178,7 +180,7 @@ def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None)
     kd = owner_vs_levels(recs, owner)
     elite = next((w for w in win_rates if w['entrant'] == 'elite'), None)
     acc = mirror['accuracy']
-    return {
+    progress = {
         'generatedAt': (now or datetime.now(timezone.utc)).isoformat(),
         'matchesRecorded': len(own),
         'hoursPlayed': round(seconds / 3600, 2),
@@ -194,6 +196,12 @@ def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None)
                              and elite['vsSoldier'] >= ELITE_TARGET and elite['vsMirror'] >= ELITE_TARGET),
         },
     }
+    if elo is not None:
+        from .elo import elo_progress
+        ratings = [{'entrant': r.entrant, 'elo': _num(r.elo), 'ci_lo': _num(r.ci_lo), 'ci_hi': _num(r.ci_hi)}
+                   for r in elo.itertuples()]
+        progress['elo'] = {'ratings': ratings, 'rounds': elo_progress(elo.set_index('entrant')['elo'])}
+    return progress
 
 
 def write_progress(progress, path=None):

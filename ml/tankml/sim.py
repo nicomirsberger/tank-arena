@@ -46,12 +46,22 @@ class Simulator:
             raise RuntimeError(f'Runner-Fehler: {res.get("error")} {self._stderr_tail()}'.strip())
         return res
 
-    def match(self, bots, seed, seconds=120, mode='ffa'):
-        return self._send({'cmd': 'match', 'seed': int(seed), 'mode': mode, 'seconds': seconds, 'bots': bots})
+    @staticmethod
+    def _options(models_dir, map_style):
+        opts = {}
+        if models_dir is not None:
+            opts['modelsDir'] = str(models_dir)
+        if map_style is not None:
+            opts['mapStyle'] = map_style
+        return opts
 
-    def record(self, bots, seed, out, seconds=120, mode='ffa'):
+    def match(self, bots, seed, seconds=120, mode='ffa', models_dir=None, map_style=None):
+        return self._send({'cmd': 'match', 'seed': int(seed), 'mode': mode, 'seconds': seconds, 'bots': bots,
+                           **self._options(models_dir, map_style)})
+
+    def record(self, bots, seed, out, seconds=120, mode='ffa', models_dir=None, map_style=None):
         return self._send({'cmd': 'record', 'seed': int(seed), 'mode': mode, 'seconds': seconds,
-                           'bots': bots, 'out': str(out)})
+                           'bots': bots, 'out': str(out), **self._options(models_dir, map_style)})
 
     def refeaturize(self, inp, out):
         return self._send({'cmd': 'refeaturize', 'in': str(inp), 'out': str(out)})['samples']
