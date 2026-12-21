@@ -33,8 +33,7 @@ def _bradley_terry(w, anchor_idx, prior_games, iters=2000, tol=1e-12):
     wins = w.sum(axis=1)
     p = np.ones(n)
     for _ in range(iters):
-        denom = np.array([sum(games[i, j] / (p[i] + p[j]) for j in range(n) if j != i and games[i, j] > 0)
-                          for i in range(n)])
+        denom = (games / (p[:, None] + p[None, :])).sum(axis=1)   # games hat Nulldiagonale (w[i, i] = 0)
         new = np.where(denom > 0, wins / np.where(denom > 0, denom, 1), p)
         new = new / new[anchor_idx]
         if np.max(np.abs(np.log(new) - np.log(p))) < tol:

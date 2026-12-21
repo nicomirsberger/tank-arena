@@ -90,3 +90,16 @@ test('createScriptedPolicy: unbekannter Name wirft, Aktionen sind gültig', () =
     assert.ok(Number.isInteger(action) && action >= 0 && action < 18);
   }
 });
+
+test('dense hat für Seeds 1-50 nie 0 innere Wände (kein stiller Leer-Fallback)', () => {
+  for (let seed = 1; seed <= 50; seed++) {
+    const m = generateMap(mulberry32(seed), { style: 'dense' });
+    assert.ok(walls(m.grid) > 0, `Seed ${seed}`);
+    assert.notStrictEqual(m.attempts, -1, `Seed ${seed}`);
+  }
+});
+
+test('Runner meldet mapFallback im Ergebnis', async () => {
+  const [r] = await run([{ cmd: 'match', seed: 1, seconds: 2, mapStyle: 'dense', bots: [{ policy: 'rules' }, { policy: 'rules' }] }]);
+  assert.strictEqual(r.result.mapFallback, null);
+});

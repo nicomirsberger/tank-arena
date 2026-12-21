@@ -126,6 +126,7 @@ async function playMatch(cmd, recordFile) {
   return {
     result: {
       duration: result.duration, reason: result.reason, winner: result.winner, teamScores: result.teamScores, bots,
+      mapFallback: game.map.fallback || null,
     },
     file: rec ? rec.file : undefined,
   };

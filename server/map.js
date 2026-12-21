@@ -168,15 +168,20 @@ function emptyGrid() {
 function generateMap(rng = Math.random, { style = 'standard' } = {}) {
   if (!MAP_STYLES.includes(style)) throw new Error(`unknown map style: ${style}`);
   const prot = protectedGrid();
-  const density = style === 'dense' ? 2 : 1;
-  for (let attempt = 1; attempt <= 500; attempt++) {
-    const grid = style === 'open' ? emptyGrid() : buildGrid(rng, prot, density);
-    if (!isFullyConnected(grid)) continue;
-    const freeCells = [];
-    for (let y = 0; y < C.ROWS; y++) {
-      for (let x = 0; x < C.COLS; x++) if (!grid[y][x]) freeCells.push(cellCenter(x, y));
+  // dense: scheitert die doppelte Dichte, wird mit Standarddichte weitergebaut und `fallback: 'standard'` gesetzt
+  const densities = style === 'dense' ? [2, 1] : [1];
+  for (const density of densities) {
+    for (let attempt = 1; attempt <= 500; attempt++) {
+      const grid = style === 'open' ? emptyGrid() : buildGrid(rng, prot, density);
+      if (!isFullyConnected(grid)) continue;
+      const freeCells = [];
+      for (let y = 0; y < C.ROWS; y++) {
+        for (let x = 0; x < C.COLS; x++) if (!grid[y][x]) freeCells.push(cellCenter(x, y));
+      }
+      const map = { grid, walls: mergeRects(grid), spawns: SPAWNS.map((s) => ({ ...s })), freeCells, attempts: attempt };
+      if (style === 'dense' && density === 1) map.fallback = 'standard';
+      return map;
     }
-    return { grid, walls: mergeRects(grid), spawns: SPAWNS.map((s) => ({ ...s })), freeCells, attempts: attempt };
   }
   // Notfall (praktisch unerreichbar): leere Arena
   const grid = [];

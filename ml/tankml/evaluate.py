@@ -64,8 +64,10 @@ def generalization(sim, entrants, seeds, seconds=60, models_dir=None):
     """Prüft, wie gut Teilnehmer auf unbekannte Karten und Gegner verallgemeinern (Overfitting-Check).
     Szenarien: Standardkarten (Seeds ab 20000), `open` (ohne innere Wände) und `dense` (doppelt so viele Hindernisse)
     je gegen den Soldaten, dazu Standardkarten gegen die unbekannten Gegner `camper` und `random`.
-    Je Seed beide Startplätze. Eine Zeile je (Szenario, Teilnehmer): Siegquote (Unentschieden zählen nicht)
-    und K/D (Abschüsse / max(Tode, 1))."""
+    Je Seed beide Startplätze. Eine Zeile je (Szenario, Teilnehmer): Siegquote (Unentschieden zählen nicht),
+    K/D (Abschüsse / max(Tode, 1)) und `fallbacks` (Partien, deren Karte auf Standarddichte zurückfiel)."""
+    if any(int(s) >= GENERALIZATION_SEED_BASE // 2 for s in seeds):
+        raise ValueError('Seeds müssen < 10000 sein (sie werden um 20000 verschoben; sonst Überlappung mit Bench-Seeds).')
     seeds = [GENERALIZATION_SEED_BASE + int(s) for s in seeds]
     if not entrants or not seeds:
         raise ValueError('Mindestens ein Teilnehmer und ein Seed nötig.')
@@ -84,14 +86,15 @@ def generalization(sim, entrants, seeds, seconds=60, models_dir=None):
     for (scenario, name, opp, side), res in zip(cells, results):
         bots = res['result']['bots']
         mine, theirs = bots[side], bots[1 - side]
-        a = acc.setdefault((scenario, name, opp), [0, 0, 0, 0])   # Spiele, Siege, Abschüsse, Tode
+        a = acc.setdefault((scenario, name, opp), [0, 0, 0, 0, 0])   # Spiele, Siege, Abschüsse, Tode, Fallbacks
         a[0] += 1
         a[1] += mine['kills'] > theirs['kills']
         a[2] += mine['kills']
         a[3] += mine['deaths']
-    rows = [{'scenario': sc, 'entrant': name, 'opponent': opp, 'win_rate': w / g, 'kd': k / max(d, 1)}
-            for (sc, name, opp), (g, w, k, d) in acc.items()]
-    return pd.DataFrame(rows, columns=['scenario', 'entrant', 'opponent', 'win_rate', 'kd'])
+        a[4] += bool(res['result'].get('mapFallback'))
+    rows = [{'scenario': sc, 'entrant': name, 'opponent': opp, 'win_rate': w / g, 'kd': k / max(d, 1), 'fallbacks': fb}
+            for (sc, name, opp), (g, w, k, d, fb) in acc.items()]
+    return pd.DataFrame(rows, columns=['scenario', 'entrant', 'opponent', 'win_rate', 'kd', 'fallbacks'])
 
 
 def tournament_entrants(models_dir=MODELS_DIR, early_generation=False):

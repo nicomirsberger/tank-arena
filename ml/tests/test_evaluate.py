@@ -156,9 +156,16 @@ def test_generalization_table():
     from tankml.evaluate import generalization
     with Simulator() as sim:
         df = generalization(sim, {'rookie': ROOKIE, 'soldier': SOLDIER}, seeds=[1, 2], seconds=10)
-    assert list(df.columns) == ['scenario', 'entrant', 'opponent', 'win_rate', 'kd']
+    assert list(df.columns) == ['scenario', 'entrant', 'opponent', 'win_rate', 'kd', 'fallbacks']
     assert set(df['scenario']) == {'standard', 'open', 'dense', 'vs_camper', 'vs_random'}
     assert len(df) == 2 * 5
     assert df['win_rate'].between(0, 1).all() and (df['kd'] >= 0).all()
     assert set(df[df['scenario'] == 'vs_camper']['opponent']) == {'camper'}
     assert set(df[df['scenario'] == 'open']['opponent']) == {'soldier'}
+    assert (df['fallbacks'] == 0).all()
+
+
+def test_generalization_rejects_bench_overlapping_seeds():
+    from tankml.evaluate import generalization
+    with pytest.raises(ValueError):
+        generalization(None, {'soldier': SOLDIER}, seeds=[10_000])

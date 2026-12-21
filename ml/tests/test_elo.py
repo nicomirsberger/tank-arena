@@ -1,5 +1,6 @@
 import json
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -84,3 +85,38 @@ def test_pool_tournament_with_adaptive_and_elo(tmp_path):
     assert len(df) == len(pool) * (len(pool) - 1)
     elo = elo_from_tournament(df)
     assert set(elo.index) == set(pool) and elo['soldier'] == pytest.approx(1000.0) and elo.notna().all()
+
+
+def _reference_bt(w, anchor_idx, prior_games, iters=2000, tol=1e-12):
+    """Bisherige Schleifen-Implementierung als Referenz für die vektorisierte Fassung."""
+    n = len(w)
+    w = w.copy()
+    for i in range(n):
+        if i != anchor_idx:
+            w[i, anchor_idx] += prior_games / 2
+            w[anchor_idx, i] += prior_games / 2
+    games = w + w.T
+    wins = w.sum(axis=1)
+    p = np.ones(n)
+    for _ in range(iters):
+        denom = np.array([sum(games[i, j] / (p[i] + p[j]) for j in range(n) if j != i and games[i, j] > 0)
+                          for i in range(n)])
+        new = np.where(denom > 0, wins / np.where(denom > 0, denom, 1), p)
+        new = new / new[anchor_idx]
+        if np.max(np.abs(np.log(new) - np.log(p))) < tol:
+            return new
+        p = new
+    return p
+
+
+def test_vectorized_bradley_terry_matches_reference():
+    from tankml.elo import _bradley_terry, _score_matrix
+    rng = np.random.default_rng(3)
+    names = list('ABCDEF')
+    res = {}
+    for i in range(6):
+        for j in range(i + 1, 6):
+            w_, l_ = rng.integers(0, 10, 2)
+            res[(names[i], names[j])] = (int(w_), int(l_), int(rng.integers(0, 3)))
+    names, w = _score_matrix(_table(res))
+    assert np.allclose(_bradley_terry(w, 1, 1.0), _reference_bt(w, 1, 1.0), atol=1e-6, rtol=1e-6)
