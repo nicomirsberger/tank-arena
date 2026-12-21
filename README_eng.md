@@ -96,6 +96,8 @@ networking much faster than real time and is controlled via JSON lines over stdi
 ```
 
 The notebooks in `ml/notebooks/` cover the six phases; the logic lives in the library `ml/tankml/`.
+**Executed versions with all results and charts** (computed on the real recordings) are in [`docs/notebooks/`](docs/notebooks/)
+as HTML – open them in a browser, nothing to install. The `.ipynb` files in the repo are deliberately kept without outputs.
 
 ### 1. Business Understanding (`01_business_understanding.ipynb`)
 
@@ -321,10 +323,10 @@ With 10 seeds the rates are rough (± up to 30 percentage points).
 
 | Bot | Mean | p99 |
 |---|---|---|
-| Rules | 19 µs | 85 µs |
-| Mirror | 16 µs | 62 µs |
-| Elite | 15 µs | 61 µs |
-| Adaptive (at Soldier level) | 18 µs | 74 µs |
+| Rules | 18 µs | 77 µs |
+| Mirror | 15 µs | 63 µs |
+| Elite | 15 µs | 60 µs |
+| Adaptive (at Soldier level) | 17 µs | 74 µs |
 | features only | 10 µs | – |
 
 Budget: one decision every 6 ticks = 100 ms (one tick 16.7 ms) – the bots use less than 0.1 % of it.

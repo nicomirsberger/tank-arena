@@ -94,6 +94,8 @@ Netzwerk viel schneller als Echtzeit und wird per JSON-Zeilen über stdin/stdout
 ```
 
 Die Notebooks in `ml/notebooks/` bilden die sechs Phasen ab; die Logik liegt in der Bibliothek `ml/tankml/`.
+**Ausgeführte Fassungen mit allen Ergebnissen und Grafiken** (auf den echten Aufnahmen gerechnet) liegen als HTML in
+[`docs/notebooks/`](docs/notebooks/) – im Browser öffnen, ohne etwas zu installieren. Die `.ipynb` im Repo sind bewusst ohne Ausgaben.
 
 ### 1. Business Understanding (`01_business_understanding.ipynb`)
 
@@ -319,10 +321,10 @@ Mit 10 Seeds sind die Quoten grob (± bis zu 30 Prozentpunkte).
 
 | Bot | Mittel | p99 |
 |---|---|---|
-| Regeln | 19 µs | 85 µs |
-| Spiegel | 16 µs | 62 µs |
-| Elite | 15 µs | 61 µs |
-| Adaptiv (auf Soldat-Stufe) | 18 µs | 74 µs |
+| Regeln | 18 µs | 77 µs |
+| Spiegel | 15 µs | 63 µs |
+| Elite | 15 µs | 60 µs |
+| Adaptiv (auf Soldat-Stufe) | 17 µs | 74 µs |
 | nur Merkmale | 10 µs | – |
 
 Budget: eine Entscheidung alle 6 Ticks = 100 ms (ein Tick 16,7 ms) – die Bots brauchen weniger als 0,1 % davon.
