@@ -35,3 +35,22 @@ def test_showcase_model_path_and_errors(tmp_path, capsys):
     assert (tmp_path / 'mlp_tiny_vs_rookie_3.jsonl').exists()
     assert mod.main(['--a', 'gibtsnicht', '--b', 'rookie', '--out-dir', str(tmp_path)]) == 2
     assert 'gibtsnicht' in capsys.readouterr().err
+
+
+def test_showcase_models_dir_reaches_simulator(tmp_path, monkeypatch):
+    """--models-dir wird an sim.record weitergegeben (Stufen mirror/elite/adaptive laden von dort)."""
+    mod = _load_script()
+    seen = {}
+
+    def fake_record(self, bots, seed, out, seconds=120, mode='ffa', models_dir=None, map_style=None):
+        seen['models_dir'] = models_dir
+        return {'result': {'bots': []}}
+
+    monkeypatch.setattr(mod.Simulator, 'record', fake_record)
+    models = tmp_path / 'm'
+    models.mkdir()
+    assert mod.main(['--a', 'mirror', '--b', 'rookie', '--seconds', '1', '--out-dir', str(tmp_path),
+                     '--models-dir', str(models)]) == 0
+    assert seen['models_dir'] == str(models)
+    assert mod.main(['--a', 'mirror', '--b', 'rookie', '--seconds', '1', '--out-dir', str(tmp_path)]) == 0
+    assert seen['models_dir'] is None

@@ -64,7 +64,8 @@ def test_build_and_write_progress_roundtrip(tmp_path):
          'win_rate': 0.6, 'ci_lo': 0.3, 'ci_hi': 0.8}])
     prog = build_progress([_rec('2026-12-01')], 'Ich', table, tmp_path)
     assert prog['matchesRecorded'] == 1 and prog['hoursPlayed'] == pytest.approx(0.03, abs=0.001)
-    assert prog['mirror'] == {'accuracy': 0.65, 'top3': 0.9, 'baseline': 0.2}
+    assert {k: prog['mirror'][k] for k in ('accuracy', 'top3', 'baseline')} == {'accuracy': 0.65, 'top3': 0.9, 'baseline': 0.2}
+    assert prog['mirror']['macroF1'] is None   # ohne mirror_metrics.json
     assert prog['generations'] == [{'gen': 1, 'best': 1.0, 'mean': 0.5}]
     assert prog['winRates'][0]['vsSoldierCI'] == [0.4, 0.9]
     assert prog['criteria']['mirrorMet'] and prog['criteria']['eliteMet']
@@ -169,3 +170,26 @@ def test_generalization_rejects_bench_overlapping_seeds():
     from tankml.evaluate import generalization
     with pytest.raises(ValueError):
         generalization(None, {'soldier': SOLDIER}, seeds=[10_000])
+
+
+def test_build_progress_reads_mirror_metrics(tmp_path):
+    """Macro-F1 (Test und CV Mittel ± Std) und F1 Feuern kommen aus mirror_metrics.json."""
+    (tmp_path / 'mirror.json').write_text(json.dumps({'meta': {'testAccuracy': 0.64, 'testTop3': 0.9, 'baseline': 0.3}}))
+    metrics = {'test': {'accuracy': 0.66, 'macro_f1': 0.31, 'fire_f1': 0.12, 'balanced_accuracy': 0.28, 'top3': 0.91},
+               'cv': {'macro_f1': [0.29, 0.04], 'accuracy': [0.6, 0.05], 'fire_f1': [0.1, 0.02]},
+               'cv_used_for_selection': True, 'baseline': 0.3, 'k': 5}
+    (tmp_path / 'mirror_metrics.json').write_text(json.dumps(metrics))
+    m = build_progress([], 'Ich', None, tmp_path)['mirror']
+    assert m['accuracy'] == 0.66 and m['top3'] == 0.91 and m['baseline'] == 0.3
+    assert m['macroF1'] == 0.31 and m['fireF1'] == 0.12 and m['balancedAccuracy'] == 0.28
+    assert m['cvMacroF1'] == [0.29, 0.04] and m['cvAccuracy'] == [0.6, 0.05] and m['cvFireF1'] == [0.1, 0.02]
+    assert m['cvUsedForSelection'] is True and m['cvFolds'] == 5
+
+
+def test_build_progress_without_mirror_metrics(tmp_path):
+    (tmp_path / 'mirror_metrics.json').write_text('{kaputt')
+    m = build_progress([], 'Ich', None, tmp_path)['mirror']
+    assert m['macroF1'] is None and m['fireF1'] is None and m['cvMacroF1'] is None
+    assert m['cvUsedForSelection'] is False
+    m = build_progress([], 'Ich', None, tmp_path / 'fehlt')['mirror']
+    assert m['macroF1'] is None and m['accuracy'] is None

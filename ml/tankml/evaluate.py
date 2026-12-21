@@ -190,13 +190,41 @@ def _num(v):
     return None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
 
 
+def _pair(v):
+    """[Mittel, Std] aus der CV-Zusammenfassung oder None."""
+    if isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) is not None for x in v):
+        return [float(v[0]), float(v[1])]
+    return None
+
+
+def mirror_summary(meta, metrics):
+    """Mirror-Kennzahlen für progress.json. `meta` = models/mirror.json['meta'], `metrics` = Inhalt von
+    models/mirror_metrics.json (train_mirror.py) oder None. Testwerte aus `metrics` haben Vorrang vor `meta`;
+    CV-Werte sind [Mittel, Std] über die Folds. Fehlt die Datei, sind Macro-F1, F1 Feuern und CV None."""
+    metrics = metrics if isinstance(metrics, dict) else {}
+    test = metrics.get('test') if isinstance(metrics.get('test'), dict) else {}
+    cv = metrics.get('cv') if isinstance(metrics.get('cv'), dict) else {}
+    pick = lambda key, meta_key: _num(test.get(key)) if test.get(key) is not None else meta.get(meta_key)  # noqa: E731
+    return {
+        'accuracy': pick('accuracy', 'testAccuracy'), 'top3': pick('top3', 'testTop3'),
+        'baseline': metrics['baseline'] if metrics.get('baseline') is not None else meta.get('baseline'),
+        'macroF1': _num(test.get('macro_f1')), 'fireF1': _num(test.get('fire_f1')),
+        'balancedAccuracy': _num(test.get('balanced_accuracy')),
+        'cvMacroF1': _pair(cv.get('macro_f1')), 'cvAccuracy': _pair(cv.get('accuracy')),
+        'cvFireF1': _pair(cv.get('fire_f1')),
+        'cvUsedForSelection': bool(metrics.get('cv_used_for_selection', False)),
+        'cvFolds': metrics.get('k'),
+    }
+
+
 def build_progress(recs, owner, win_table=None, models_dir=MODELS_DIR, now=None, elo=None):
     """Stellt progress.json zusammen. `win_table` = Ergebnis von tournament() (optional).
     `elo` = DataFrame (entrant, elo, ci_lo, ci_hi) aus elo_bootstrap() (optional).
-    Mirror-Zahlen kommen aus models/mirror.json (meta), der Elite-Verlauf aus models/elite_history.json."""
+    Mirror-Zahlen kommen aus models/mirror_metrics.json (falls vorhanden) und models/mirror.json (meta),
+    der Elite-Verlauf aus models/elite_history.json."""
     models_dir = Path(models_dir)
     meta = ((_read_json(models_dir / 'mirror.json') or {}).get('meta')) or {}
-    mirror = {'accuracy': meta.get('testAccuracy'), 'top3': meta.get('testTop3'), 'baseline': meta.get('baseline')}
+    mirror = mirror_summary(meta, _read_json(models_dir / 'mirror_metrics.json'))
     history = _read_json(models_dir / 'elite_history.json') or []
     # Verlauf: neue Zeilen je Runde (Lernen aus Selbstspiel) oder alte je Generation (Evolution)
     generations = [{'gen': h['gen'], 'best': h['best'], 'mean': h['mean']} for h in history if 'gen' in h]

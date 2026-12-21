@@ -25,6 +25,11 @@
     .empty { text-align: center; padding: 60px 24px; }
     .chart-empty { color: var(--muted); font-size: 14px; padding: 20px 0; }
     .chart-note { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+    .elo-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .elo-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; padding: 6px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+    .elo-table td { padding: 6px 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+    .elo-table .num { text-align: right; }
+    .elo-table th:nth-child(n+3) { text-align: right; }
     svg text { fill: var(--muted); font-size: 12px; font-family: inherit; }
     svg .axis { stroke: rgba(255, 255, 255, 0.18); }
     svg .grid { stroke: rgba(255, 255, 255, 0.06); }

@@ -111,3 +111,45 @@ test('Inferenz-Benchmark: Smoke-Test liefert parsebares JSON', () => {
   assert.ok(out.policies.rules.meanUs > 0);
   assert.ok(out.featuresMeanUs > 0);
 });
+
+test('explainDecision: Gradient stimmt mit finiten Differenzen überein (ReLU + Softmax)', () => {
+  const rng = mulberry32(7);
+  const r = () => rng() * 2 - 1;
+  const features = ['ray0_dist', 'enemy0_dist', 'bullet0_dist', 'prev_fire', 'powerup_dist'];
+  const H = 6;
+  const model = {
+    format: 'tank-mlp', version: 1, featuresVersion: 2, features,
+    mean: features.map(() => 0), std: features.map(() => 1),
+    layers: [
+      { W: Array.from({ length: H }, () => features.map(r)), b: Array.from({ length: H }, r), activation: 'relu' },
+      { W: Array.from({ length: ACTION_COUNT }, () => Array.from({ length: H }, r)), b: Array.from({ length: ACTION_COUNT }, r), activation: 'softmax' },
+    ],
+  };
+  const logp = (x, a) => {
+    let h = x;
+    for (const L of model.layers) {
+      const z = L.W.map((row, o) => row.reduce((s, w, i) => s + w * h[i], L.b[o]));
+      h = L.activation === 'relu' ? z.map((v) => Math.max(0, v)) : z;
+    }
+    const mx = Math.max(...h);
+    const lse = mx + Math.log(h.reduce((s, v) => s + Math.exp(v - mx), 0));
+    return h[a] - lse;
+  };
+  const x = [0.8, -0.6, 0.45, 1.1, -0.3];
+  for (const action of [0, 5, 11]) {
+    const eps = 1e-6;
+    const attr = x.map((xi, i) => {
+      const up = x.slice(); up[i] += eps;
+      const dn = x.slice(); dn[i] -= eps;
+      return Math.abs(((logp(up, action) - logp(dn, action)) / (2 * eps)) * xi);
+    });
+    const total = attr.reduce((s, v) => s + v, 0);
+    const expected = features.map((f, i) => [groupOf(f), attr[i] / total]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const got = explainDecision(model, x, action);
+    assert.strictEqual(got.length, 3);
+    got.forEach(([label, share], i) => {
+      assert.strictEqual(label, expected[i][0], `Aktion ${action}, Rang ${i}`);
+      assert.ok(Math.abs(share - expected[i][1]) < 0.006, `Aktion ${action}: ${share} vs ${expected[i][1]}`);
+    });
+  }
+});

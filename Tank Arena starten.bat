@@ -29,6 +29,6 @@ if not exist node_modules (
 )
 
 rem Browser kurz nach dem Serverstart oeffnen
-start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:%PORT%"
+start "" /b cmd /c "ping -n 3 127.0.0.1 >nul & start http://localhost:%PORT%"
 call npm start
 pause

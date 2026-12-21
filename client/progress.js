@@ -7,7 +7,11 @@
   const FALLBACK_COLOR = '#ff5d6c';
   const EMPTY_TEXT = 'Noch keine Auswertung – führe Notebook 05 aus.';
 
-  const label = (k) => LEVEL_LABELS[k] || String(k);
+  const label = (k) => {
+    const m = /^elite_round_?(\d+)$/.exec(String(k));
+    return m ? `Elite Runde ${m[1]}` : (LEVEL_LABELS[k] || String(k));
+  };
+  const dec = (v, d = 2) => (isNum(v) ? v.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d }) : '–');
   const pct = (v) => (v == null ? '–' : `${Math.round(v * 100)} %`);
   const isNum = (v) => typeof v === 'number' && isFinite(v);
 
@@ -115,6 +119,12 @@
     const crit = p.criteria || {};
     row.appendChild(kpi('Aufgezeichnete Partien', String(p.matchesRecorded ?? 0)));
     row.appendChild(kpi('Spielzeit', `${(p.hoursPlayed ?? 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`));
+    const cv = Array.isArray(mir.cvMacroF1) && isNum(mir.cvMacroF1[0]) ? mir.cvMacroF1 : null;
+    row.appendChild(kpi('Spiegel Macro-F1', cv ? `${dec(cv[0])} ± ${dec(cv[1])}` : dec(mir.macroF1),
+      cv ? `Kreuzvalidierung${mir.cvFolds ? ` (${mir.cvFolds} Folds)` : ''}${isNum(mir.macroF1) ? ` · Test ${dec(mir.macroF1)}` : ''}`
+        : (isNum(mir.macroF1) ? 'Testpartien' : 'noch nicht gemessen (train_mirror.py --cv)')));
+    row.appendChild(kpi('Spiegel F1 Feuern', dec(mir.fireF1),
+      isNum(mir.fireF1) ? 'Wie gut sagt er deine Schüsse voraus? (0 bis 1)' : 'noch nicht gemessen'));
     row.appendChild(kpi('Spiegel-Genauigkeit', pct(mir.accuracy),
       `Basislinie ${pct(mir.baseline)}${mir.top3 != null ? ` · Top-3 ${pct(mir.top3)}` : ''}`));
     const ziel = (met, target, text) => kpi('Ziel', met ? 'erreicht' : 'offen', `${text} (Ziel ${pct(target)})`, met ? 'met' : 'unmet');
@@ -191,6 +201,36 @@
     return c;
   }
 
+  function eloRoundsCard(p) {
+    const c = card('Elite: ELO je Trainingsrunde', 'ELO aus einem Turnier aller Stufen und gespeicherten Runden (Bradley-Terry, Soldat = 1000). Anders als die Siegquote gegen den Vorgänger zeigt die Kurve echten Fortschritt gegen einen festen Pool.');
+    const rounds = ((p.elo || {}).rounds || []).filter((r) => isNum(r.round) && isNum(r.elo));
+    if (!rounds.length) { c.appendChild(html('p', 'chart-empty', 'Noch keine ELO-Auswertung der Runden (python ml/scripts/evaluate.py).')); return c; }
+    const series = [{ name: 'ELO der Runde', color: '#a66bff', points: rounds.map((r) => ({ x: r.round, y: r.elo })) }];
+    c.appendChild(lineChart({ title: 'ELO je Trainingsrunde', series, xTitle: 'Runde', yTitle: 'ELO', refLine: 1000 }));
+    c.appendChild(html('p', 'chart-note', 'Rote Linie = Soldat (1000).'));
+    return c;
+  }
+
+  function eloTableCard(p) {
+    const c = card('ELO aller Teilnehmer', '95-%-Intervall per Bootstrap über die Turnierpartien. Überlappen sich zwei Intervalle stark, ist kein klarer Unterschied belegt.');
+    const ratings = ((p.elo || {}).ratings || []).filter((r) => isNum(r.elo)).sort((a, b) => b.elo - a.elo);
+    if (!ratings.length) { c.appendChild(html('p', 'chart-empty', 'Noch keine ELO-Auswertung (python ml/scripts/evaluate.py).')); return c; }
+    const table = html('table', 'elo-table');
+    const head = html('tr');
+    for (const t of ['Rang', 'Teilnehmer', 'ELO', '95-%-Intervall']) head.appendChild(html('th', null, t));
+    table.appendChild(head);
+    ratings.forEach((r, i) => {
+      const tr = html('tr');
+      tr.appendChild(html('td', null, String(i + 1)));
+      tr.appendChild(html('td', null, label(r.entrant)));
+      tr.appendChild(html('td', 'num', String(Math.round(r.elo))));
+      tr.appendChild(html('td', 'num', isNum(r.ci_lo) && isNum(r.ci_hi) ? `${Math.round(r.ci_lo)} – ${Math.round(r.ci_hi)}` : '–'));
+      table.appendChild(tr);
+    });
+    c.appendChild(table);
+    return c;
+  }
+
   function kdCard(p) {
     const c = card('Dein K/D gegen die Bot-Stufen', 'Abschüsse geteilt durch Tode (mindestens 1) je Spieltag. Steigt die Kurve, wirst du besser – oder die Bots schwächer.');
     const rows = (p.ownerKd || []).filter((r) => isNum(r.kd) && r.date);
@@ -227,7 +267,9 @@
     }
     root.appendChild(kpis(p));
     root.appendChild((p.eliteRounds || []).length ? roundsCard(p) : fitnessCard(p));
+    root.appendChild(eloRoundsCard(p));
     root.appendChild(winRateCard(p));
+    root.appendChild(eloTableCard(p));
     root.appendChild(kdCard(p));
     if (p.generatedAt) {
       const d = new Date(p.generatedAt);

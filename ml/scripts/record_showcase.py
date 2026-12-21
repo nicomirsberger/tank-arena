@@ -42,6 +42,8 @@ def main(argv=None):
     ap.add_argument('--seconds', type=float, default=60)
     ap.add_argument('--mode', default='ffa', choices=['ffa', 'teams'])
     ap.add_argument('--out-dir', default=str(REPLAY_DIR), help='Zielordner (Standard data/replays)')
+    ap.add_argument('--models-dir', default=None,
+                    help='Ordner mit mirror.json/elite.json für die Stufen (Standard: models/ im Projekt)')
     args = ap.parse_args(argv)
 
     try:
@@ -55,7 +57,8 @@ def main(argv=None):
     out = out_dir / f'{safe_name(name_a)}_vs_{safe_name(name_b)}_{args.seed}.jsonl'
     try:
         with Simulator() as sim:
-            res = sim.record([bot_a, bot_b], seed=args.seed, out=out, seconds=args.seconds, mode=args.mode)
+            res = sim.record([bot_a, bot_b], seed=args.seed, out=out, seconds=args.seconds, mode=args.mode,
+                             models_dir=args.models_dir)
     except RuntimeError as err:
         print(f'Fehler: {err}', file=sys.stderr)
         return 1
