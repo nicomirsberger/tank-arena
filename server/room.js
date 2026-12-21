@@ -76,6 +76,15 @@ class Room {
     return [...this.players.values()].filter((p) => p.kind === 'bot');
   }
 
+  /** Alle, die in der Partie einen Panzer bekommen (Zuschauer nicht). */
+  tankPlayers() {
+    return [...this.players.values()].filter((p) => !p.spectator);
+  }
+
+  spectators() {
+    return [...this.players.values()].filter((p) => p.spectator);
+  }
+
   // ---------------------------------------------------------------- Verbindungen
 
   connect(ws) {
@@ -121,7 +130,10 @@ class Room {
 
     switch (msg.t) {
       case 'input':
-        if (this.game) this.game.setInput(p.id, msg.k | 0);
+        if (this.game && !p.spectator) this.game.setInput(p.id, msg.k | 0);
+        break;
+      case 'spectate':
+        if (this.phase === 'lobby') this.setSpectator(p, msg.on === true);
         break;
       case 'brain':
         if (msg.on === true) this.brainViewers.add(ws);
@@ -197,7 +209,7 @@ class Room {
     if (evict) this.players.delete(evict.id);
     const colorIndex = this.freeColor();
 
-    const player = { id: this.nextId++, name, colorIndex, team: null, kind: 'human', ws };
+    const player = { id: this.nextId++, name, colorIndex, team: null, kind: 'human', spectator: false, ws };
     this.players.set(player.id, player);
     ws.playerId = player.id;
     if (this.settings.mode === 'teams') this.balanceTeams();
@@ -250,6 +262,18 @@ class Room {
     this.broadcastLobby();
   }
 
+  /** Schalter „Nur zuschauen“: kein Panzer, aber die Partie läuft weiter, solange man zuschaut. */
+  setSpectator(p, on) {
+    if (p.kind !== 'human' || p.spectator === on) return;
+    if (on && this.settings.mode === 'survival') {
+      return send(p.ws, { t: 'error', msg: 'Im Überlebensmodus kann man nicht nur zuschauen.' });
+    }
+    p.spectator = on;
+    p.team = null;
+    if (this.settings.mode === 'teams') this.balanceTeams();
+    this.broadcastLobby();
+  }
+
   removeBot(id) {
     const b = this.players.get(id);
     if (!b || b.kind !== 'bot') return;
@@ -296,7 +320,8 @@ class Room {
 
   /** Alle Spieler zufällig auf 2 möglichst gleich große Teams verteilen. */
   shuffleTeams() {
-    const list = shuffle([...this.players.values()]);
+    for (const p of this.spectators()) p.team = null;
+    const list = shuffle(this.tankPlayers());
     const half = Math.ceil(list.length / 2);
     // Bei ungerader Zahl zufällig entscheiden, welches Team größer ist
     const bigTeam = Math.random() < 0.5 ? 0 : 1;
@@ -307,7 +332,8 @@ class Room {
   balanceTeams() {
     const teams = [[], []];
     const unassigned = [];
-    for (const p of this.players.values()) {
+    for (const p of this.spectators()) p.team = null;
+    for (const p of this.tankPlayers()) {
       if (p.team === 0 || p.team === 1) teams[p.team].push(p);
       else unassigned.push(p);
     }
@@ -333,6 +359,7 @@ class Room {
       settings: { ...this.settings },
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, colorIndex: p.colorIndex, team: p.team, kind: p.kind, level: p.level || null,
+        spectator: !!p.spectator,
       })),
       botLevels: C.BOT_LEVELS.map((id) => ({ id, label: C.BOT_LEVEL_LABELS[id], available: availableLevels(this.models).includes(id) })),
       minPlayers: getMode(this.settings.mode).minPlayers,
@@ -366,7 +393,7 @@ class Room {
     for (const p of this.players.values()) {
       if (!p.ws) continue;
       if (p.ws.bufferedAmount > 256 * 1024) continue;
-      send(p.ws, JSON.stringify(buildFor(p.id)));
+      send(p.ws, JSON.stringify(buildFor(p.spectator ? null : p.id))); // Zuschauer sehen alles
     }
   }
 
@@ -383,13 +410,17 @@ class Room {
     if (this.phase !== 'lobby') return;
     this.loadModels();
     const mode = getMode(this.settings.mode);
-    if (this.players.size < mode.minPlayers || this.humans().length < mode.minHumans) {
-      return send(ws, { t: 'error', msg: `Zum Starten werden mindestens ${mode.minPlayers} Spieler benötigt.` });
+    const survival = this.settings.mode === 'survival';
+    if (survival && this.spectators().length) {
+      return send(ws, { t: 'error', msg: 'Im Überlebensmodus kann man nicht nur zuschauen – bitte „Nur zuschauen“ ausschalten.' });
+    }
+    // Zuschauer zählen nicht als Spieler, aber als anwesender Mensch (Bots allein starten keine Partie)
+    if (this.tankPlayers().length < mode.minPlayers || this.humans().length < mode.minHumans) {
+      return send(ws, { t: 'error', msg: `Zum Starten werden mindestens ${mode.minPlayers} Spieler benötigt (Zuschauer zählen nicht).` });
     }
     if (this.settings.mode === 'teams') this.balanceTeams();
     // Im Überlebensmodus kommen die Bots in Wellen: Lobby-Bots bleiben außen vor
-    const survival = this.settings.mode === 'survival';
-    const players = [...this.players.values()].filter((p) => !survival || p.kind === 'human').map((p) => ({
+    const players = this.tankPlayers().filter((p) => !survival || p.kind === 'human').map((p) => ({
       id: p.id, name: p.name, colorIndex: p.colorIndex, team: this.settings.mode === 'teams' ? p.team : null,
       kind: p.kind, level: p.level,
     }));
@@ -400,6 +431,7 @@ class Room {
       onEnd: (result) => this.endGame(result),
       sendState: (buildFor) => this.sendStates(buildFor),
       models: this.models,
+      spectators: this.spectators().map((p) => p.id),
     });
     this.syncBrain();
     for (const p of survival ? [] : this.bots()) {

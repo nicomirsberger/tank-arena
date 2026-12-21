@@ -44,6 +44,7 @@ window.TankGame = window.TankGame || {};
     } else {
       status = `<span class="lbl">Ziel</span> ${S.meta.target} Abschüsse`;
     }
+    if (S.spectator) status = `<span class="spectator-tag">Zuschauer</span> ${status}`;
     if (status !== lastStatus) {
       S.hudEl.status.innerHTML = status;
       S.hudEl.status.classList.toggle('urgent', urgent);

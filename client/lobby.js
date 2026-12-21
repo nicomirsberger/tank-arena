@@ -43,6 +43,8 @@
   }
 
   function send(obj) {
+    // Zuschauer steuern keinen Panzer: Tasteneingaben gar nicht erst senden
+    if (obj.t === 'input' && window.TankGame && window.TankGame.state.spectator) return;
     if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(JSON.stringify(obj));
   }
   window.Net = { send };
@@ -211,6 +213,7 @@
       }
       if (p.id === L.hostId) badges.push('<span class="badge host">Host</span>');
       if (p.id === state.myId) badges.push('<span class="badge you">Du</span>');
+      if (p.spectator) badges.push('<span class="badge spectator">Zuschauer</span>');
       let controls = '';
       if (p.kind === 'bot') {
         badges.push('<span class="badge bot">Bot</span>');
@@ -221,7 +224,8 @@
       }
       html += `<li class="${p.id === state.myId ? 'me' : ''}"><span class="dot" style="--c:${c}"></span><span class="name">${escapeHtml(p.name)}</span>${badges.join('')}${controls}</li>`;
     }
-    if (L.players.length < 2 && s.mode !== 'survival') html += '<li class="empty-slot">Warte auf weitere Spieler oder füge einen Bot hinzu …</li>';
+    const tankCount = L.players.filter((p) => !p.spectator).length;
+    if (tankCount < 2 && s.mode !== 'survival') html += '<li class="empty-slot">Warte auf weitere Spieler oder füge einen Bot hinzu …</li>';
     $('#player-list').innerHTML = html;
 
     // Bot hinzufügen (nur Host)
@@ -236,8 +240,16 @@
       $('#btn-add-bot').disabled = L.players.length >= L.maxPlayers;
     }
 
-    // Farbpalette
+    // Nur zuschauen (im Überlebensmodus gesperrt; Ausschalten geht immer)
     const me = L.players.find((p) => p.id === state.myId);
+    const spectating = !!(me && me.spectator);
+    const chk = $('#chk-spectate');
+    chk.checked = spectating;
+    chk.disabled = survival && !spectating;
+    $('#spectate-box').classList.toggle('disabled', chk.disabled);
+    $('#spectate-box').title = chk.disabled ? 'Im Überlebensmodus kann man nicht nur zuschauen.' : '';
+
+    // Farbpalette
     const owners = new Map(L.players.map((p) => [p.colorIndex, p]));
     $('#palette').innerHTML = colors.map((c, i) => {
       const owner = owners.get(i);
@@ -283,12 +295,14 @@
 
     // Start-Button
     const min = L.minPlayers;
-    const enough = L.players.length >= min;
+    const enough = tankCount >= min;
+    const someoneSpectates = L.players.some((p) => p.spectator);
     const btn = $('#btn-start');
-    btn.disabled = !host || !enough;
+    btn.disabled = !host || !enough || (survival && someoneSpectates);
     btn.classList.toggle('hidden', !host);
     let hint = '';
-    if (!enough) hint = s.mode === 'teams' ? `Für 2 Teams werden mindestens 4 Spieler benötigt (${L.players.length}/4) – Bots zählen mit.` : 'Mindestens 2 Spieler werden benötigt – füge einen Bot hinzu.';
+    if (survival && someoneSpectates) hint = 'Im Überlebensmodus spielen alle mit – „Nur zuschauen“ ausschalten.';
+    else if (!enough) hint = s.mode === 'teams' ? `Für 2 Teams werden mindestens 4 Spieler benötigt (${tankCount}/4) – Bots zählen mit, Zuschauer nicht.` : 'Mindestens 2 Panzer werden benötigt – füge einen Bot hinzu (Zuschauer zählen nicht).';
     else if (!host) {
       const h = L.players.find((p) => p.id === L.hostId);
       hint = `Warte, bis ${h ? h.name : 'der Host'} das Spiel startet …`;
@@ -327,6 +341,7 @@
     if (b && !b.disabled) sendSettings({ winType: b.dataset.v });
   });
   $('#chk-record').addEventListener('change', (e) => sendSettings({ record: e.target.checked }));
+  $('#chk-spectate').addEventListener('change', (e) => send({ t: 'spectate', on: e.target.checked }));
   $('#chips-value').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;

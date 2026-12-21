@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Replays – Tank Arena</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .replay-page { position: fixed; inset: 0; display: flex; flex-direction: column; }
+    .replay-bar { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px;
+      background: rgba(10, 13, 20, 0.7); border-bottom: 1px solid var(--border); }
+    .replay-bar h1 { margin: 0 8px 0 0; }
+    .replay-bar a { color: var(--accent); text-decoration: none; font-size: 14px; margin-left: auto; }
+    .replay-select { min-width: 280px; max-width: 520px; flex: 1 1 280px; padding: 8px 10px; font: inherit; font-size: 14px;
+      color: var(--text); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border); border-radius: 10px; }
+    .replay-controls { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+      background: rgba(10, 13, 20, 0.7); border-top: 1px solid var(--border); }
+    .replay-controls .segmented button { padding: 6px 10px; font-size: 13px; }
+    #replay-time { flex: 1; accent-color: var(--accent); }
+    #replay-clock { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; min-width: 110px; text-align: right; }
+    .replay-scores { flex: none; display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 16px; min-height: 20px; }
+    .replay-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+      color: var(--muted); padding: 24px; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+  <div class="replay-page">
+    <div class="replay-bar">
+      <h1 class="title small">Replays</h1>
+      <select id="replay-file" class="replay-select" aria-label="Aufnahme auswählen"></select>
+      <a href="/">Zurück zum Spiel</a>
+    </div>
+    <div id="replay-scores" class="replay-scores"></div>
+    <div id="game-area" class="game-area">
+      <canvas id="game-canvas"></canvas>
+      <div id="replay-msg" class="replay-msg">Lade Aufnahmen …</div>
+    </div>
+    <div class="replay-controls">
+      <button type="button" id="replay-play" class="btn small" disabled>▶ Abspielen</button>
+      <div class="segmented" id="replay-speed" aria-label="Tempo">
+        <button type="button" data-v="0.5">0,5×</button>
+        <button type="button" data-v="1" class="active">1×</button>
+        <button type="button" data-v="2">2×</button>
+        <button type="button" data-v="4">4×</button>
+      </div>
+      <input type="range" id="replay-time" min="0" max="0" step="0.05" value="0" aria-label="Zeitleiste" disabled>
+      <span id="replay-clock">0:00 / 0:00</span>
+    </div>
+  </div>
+
+  <script src="effects.js"></script>
+  <script src="render.js"></script>
+  <script src="replay.js"></script>
+</body>
+</html>
