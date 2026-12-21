@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server/index.js",
     "headless": "node server/headless/runner.js",
-    "test": "node test/test.js && node --test test/unit/",
+    "test": "node test/test.js && node --test \"test/unit/*.test.js\"",
     "ml:test": "cd ml && .venv/bin/python -m pytest -q",
     "ml:setup": "node scripts/setup-ml.js",
     "bench": "node server/bench/inference.js"
