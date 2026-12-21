@@ -173,3 +173,20 @@ def test_improve_marks_round_without_rows(tiny_mirror, owner_frames, monkeypatch
         _, hist = sp.improve(tiny_mirror, owner_df, aug_df, sim, 10.0, rounds=1, matches=2, seconds=5, bench=2)
     assert hist[1]['accepted'] is False and 'Selbstspiel' in hist[1]['note']
     assert 'note' not in hist[0]
+
+
+def test_improve_trains_candidates_without_class_weights(tiny_mirror, owner_frames, monkeypatch):
+    """Klassengewichte im Selbstspiel verstärken das Feuern doppelt (Kandidaten schossen ~60-mal je Partie,
+    über dem erlaubten Band). Kandidaten werden deshalb mit SELFPLAY_PARAMS['class_weight_power'] (0) trainiert."""
+    import tankml.selfplay as sp
+    from tankml.config import SELFPLAY_PARAMS
+    from tankml.sim import SimulatorPool
+    seen = []
+    real = sp.train_mlp
+    monkeypatch.setattr(sp, 'train_mlp', lambda ds, **kw: seen.append(kw.get('params')) or real(ds, **kw))
+    monkeypatch.setattr(sp, 'benchmark', lambda *a, **k: {'vsSoldier': 0.5, 'vsMirror': 0.5, 'kd': 1,
+                                                          'shotsPerMatch': 10, 'score': 0.5})
+    with SimulatorPool(1) as pool:
+        sp.improve(tiny_mirror, *owner_frames, pool, owner_spm=10, rounds=1, matches=2, seconds=10, bench=2)
+    assert SELFPLAY_PARAMS['class_weight_power'] == 0.0
+    assert seen and all(p and p['class_weight_power'] == 0.0 for p in seen)

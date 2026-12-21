@@ -203,7 +203,8 @@ def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matche
             else:
                 ds = build_dataset(owner_df, df_aug=aug, df_weighted=pd.concat(list(replay), ignore_index=True),
                                    weighted_share=self_share, seed=0)
-                clf = train_mlp(ds, hidden=hidden, max_iter=max_iter, seed=seed + r)
+                clf = train_mlp(ds, params={'class_weight_power': SELFPLAY_PARAMS['class_weight_power']},
+                                hidden=hidden, max_iter=max_iter, seed=seed + r)
                 path = out_dir / f'candidate_{r}.json'
                 hp = {**clf.hyperparams_, 'selfplay': {
                     'half_life': half_life, 'window': window, 'beta': beta, 'w_max': w_max, 'self_share': self_share,

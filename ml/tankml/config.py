@@ -45,4 +45,7 @@ MLP_PARAMS = {'hidden': (64, 64), 'alpha': 3.0, 'learning_rate_init': 0.001, 'ma
 # Elite-Selbstspiel (tankml.selfplay; dort mit Erklärung je Wert als Modulkonstanten verfügbar).
 SELFPLAY_PARAMS = {'half_life': 1.0, 'window': 3.0, 'beta': 0.5, 'w_max': 20.0, 'self_share': 0.5,
                    'keep_rounds': 3, 'rounds': 10, 'matches': 200, 'seconds': 60, 'bench': 40,
-                   'move_min_share': 0.5}
+                   'move_min_share': 0.5,
+                   # Kandidaten im Selbstspiel ohne Klassengewichte: sonst verstärkt sich das Feuern doppelt (Gewicht der
+                   # Abschuss-Züge × Klassengewicht) und die Kandidaten schießen weit über das erlaubte Band hinaus.
+                   'class_weight_power': 0.0}

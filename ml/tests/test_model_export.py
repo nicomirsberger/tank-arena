@@ -86,7 +86,8 @@ def test_central_params_and_class_weight_power(trained):
     assert config.SEED == 0
     assert sp.HALF_LIFE == config.SELFPLAY_PARAMS['half_life'] and sp.ROUNDS == config.SELFPLAY_PARAMS['rounds']
     assert set(config.SELFPLAY_PARAMS) == {'half_life', 'window', 'beta', 'w_max', 'self_share', 'keep_rounds',
-                                           'rounds', 'matches', 'seconds', 'bench', 'move_min_share'}
+                                           'rounds', 'matches', 'seconds', 'bench', 'move_min_share',
+                                           'class_weight_power'}
     ds, _ = trained
     from tankml.model import sample_weights
     from tankml.prepare import class_weights
