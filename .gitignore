@@ -7,5 +7,5 @@ data/
 models/elite_gen_*.json
 models/elite_round_*.json
 models/*_backup_*.json
-# persönliche IDE-Einstellungen
-.idea/workspace.xml
+# IDE-Einstellungen (persönlich, nicht im Repository)
+.idea/

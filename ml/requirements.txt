@@ -1,7 +1,11 @@
-numpy
-pandas
-matplotlib
-scikit-learn
-jupyter
-nbformat
-pytest
+# Direkte Abhängigkeiten des ML-Teils, exakt gepinnt.
+# Lokal getestet mit Python 3.11 (ml/.venv); die CI nutzt Python 3.12.
+# Vollständiger Stand inkl. transitiver Pakete: requirements-lock.txt
+numpy==2.4.6
+pandas==3.1.2
+matplotlib==3.11.2
+scikit-learn==1.9.1
+jupyter==1.1.1
+nbformat==5.11.1
+pytest==9.2.0
+ipykernel==7.4.0
