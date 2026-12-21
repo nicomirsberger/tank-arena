@@ -39,10 +39,11 @@ class Game {
    * @param {(result:object)=>void} opts.onEnd
    * @param {Function} [opts.rng]
    * @param {(buildFor:(viewerId:number|null)=>object)=>void} [opts.sendState]
+   * @param {string} [opts.mapStyle] Kartenstil (standard|open|dense), nur für den Headless-Runner
    * @param {object} [opts.models] geladene Bot-Modelle (für Überlebensmodus-Wellen)
    * @param {(game:Game, tank:object)=>{tick:Function}} [opts.botFactory] erzeugt den Controller eines Wellen-Bots
    */
-  constructor({ players, settings, broadcast, onEnd, rng = Math.random, sendState, models = {}, botFactory }) {
+  constructor({ players, settings, broadcast, onEnd, rng = Math.random, sendState, models = {}, botFactory, mapStyle }) {
     this.settings = settings;
     this.broadcast = broadcast;
     this.onEnd = onEnd;
@@ -51,7 +52,7 @@ class Game {
     this.botFactory = botFactory || ((game, tank) => createBotController(game, tank, mulberry32(Math.floor(game.rng() * 2 ** 32))));
     this.sendStateFn = sendState || ((buildFor) => this.broadcast(buildFor(null), true));
     this.mode = getMode(settings.mode);
-    this.map = generateMap(rng);
+    this.map = generateMap(rng, mapStyle ? { style: mapStyle } : undefined);
     this.walls = this.map.walls;
     this.time = 0;
     this.tickCount = 0;

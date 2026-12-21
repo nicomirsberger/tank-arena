@@ -105,16 +105,18 @@ function mergeRects(grid) {
   return rects;
 }
 
-/** Versucht einmal, eine Karte zu bauen. Gibt das Raster zurück. */
-function buildGrid(rng, prot) {
+const MAP_STYLES = ['standard', 'open', 'dense'];
+
+/** Versucht einmal, eine Karte zu bauen. `density` 1 = Standard, 2 = doppelt so viele Hindernisse. */
+function buildGrid(rng, prot, density = 1) {
   const grid = [];
   for (let y = 0; y < C.ROWS; y++) grid.push(new Array(C.COLS).fill(0));
   const halfC = C.COLS / 2; // 16
   const halfR = C.ROWS / 2; // 9
-  const target = 22 + Math.floor(rng() * 12); // belegte Zellen im Viertel
+  const target = (22 + Math.floor(rng() * 12)) * density; // belegte Zellen im Viertel
   let filled = 0;
 
-  for (let tries = 0; tries < 400 && filled < target; tries++) {
+  for (let tries = 0; tries < 400 * density && filled < target; tries++) {
     const shape = SHAPES[Math.floor(rng() * SHAPES.length)];
     const ox = Math.floor(rng() * halfC);
     const oy = Math.floor(rng() * halfR);
@@ -152,14 +154,23 @@ function buildGrid(rng, prot) {
   return grid;
 }
 
+function emptyGrid() {
+  const grid = [];
+  for (let y = 0; y < C.ROWS; y++) grid.push(new Array(C.COLS).fill(0));
+  return grid;
+}
+
 /**
  * Erzeugt eine neue Karte.
+ * @param {{style?: 'standard'|'open'|'dense'}} [opts] open = keine inneren Hindernisse, dense = doppelt so viele
  * @returns {{grid:number[][], walls:{x,y,w,h}[], spawns:{x,y}[], freeCells:{x,y}[], attempts:number}}
  */
-function generateMap(rng = Math.random) {
+function generateMap(rng = Math.random, { style = 'standard' } = {}) {
+  if (!MAP_STYLES.includes(style)) throw new Error(`unknown map style: ${style}`);
   const prot = protectedGrid();
+  const density = style === 'dense' ? 2 : 1;
   for (let attempt = 1; attempt <= 500; attempt++) {
-    const grid = buildGrid(rng, prot);
+    const grid = style === 'open' ? emptyGrid() : buildGrid(rng, prot, density);
     if (!isFullyConnected(grid)) continue;
     const freeCells = [];
     for (let y = 0; y < C.ROWS; y++) {
@@ -175,4 +186,4 @@ function generateMap(rng = Math.random) {
   return { grid, walls: [], spawns: SPAWNS.map((s) => ({ ...s })), freeCells, attempts: -1 };
 }
 
-module.exports = { generateMap, mergeRects, isFullyConnected, SPAWNS, SPAWN_CLEAR_RADIUS };
+module.exports = { generateMap, MAP_STYLES, mergeRects, isFullyConnected, SPAWNS, SPAWN_CLEAR_RADIUS };

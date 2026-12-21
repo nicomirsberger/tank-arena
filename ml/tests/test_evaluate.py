@@ -150,3 +150,15 @@ def test_build_progress_with_elo(tmp_path):
     assert prog['elo']['ratings'][1] == {'entrant': 'elite_round_3', 'elo': 1100.0, 'ci_lo': 1050.0, 'ci_hi': 1150.0}
     assert prog['elo']['rounds'] == [{'round': 3, 'elo': 1100.0}]
     assert 'elo' not in build_progress([], 'Ich', None, tmp_path)
+
+
+def test_generalization_table():
+    from tankml.evaluate import generalization
+    with Simulator() as sim:
+        df = generalization(sim, {'rookie': ROOKIE, 'soldier': SOLDIER}, seeds=[1, 2], seconds=10)
+    assert list(df.columns) == ['scenario', 'entrant', 'opponent', 'win_rate', 'kd']
+    assert set(df['scenario']) == {'standard', 'open', 'dense', 'vs_camper', 'vs_random'}
+    assert len(df) == 2 * 5
+    assert df['win_rate'].between(0, 1).all() and (df['kd'] >= 0).all()
+    assert set(df[df['scenario'] == 'vs_camper']['opponent']) == {'camper'}
+    assert set(df[df['scenario'] == 'open']['opponent']) == {'soldier'}
