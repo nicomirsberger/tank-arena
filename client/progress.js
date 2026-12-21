@@ -52,7 +52,9 @@
     const all = opts.series.flatMap((s) => s.points);
     const xs = all.map((p) => p.x), ys = all.map((p) => p.y);
     const xmin = Math.min(...xs), xmax = Math.max(...xs);
-    const yAxis = niceTicks(Math.min(...ys, opts.yMin == null ? Infinity : opts.yMin), Math.max(...ys), 5);
+    // yInclude: dieser Wert liegt immer im sichtbaren Bereich (z. B. die Soldat-Linie bei ELO 1000)
+    const inc = opts.yInclude == null ? [] : [opts.yInclude];
+    const yAxis = niceTicks(Math.min(...ys, ...inc, opts.yMin == null ? Infinity : opts.yMin), Math.max(...ys, ...inc), 5);
     const px = (x) => m.l + (xmax === xmin ? (W - m.l - m.r) / 2 : (x - xmin) / (xmax - xmin) * (W - m.l - m.r));
     const py = (y) => H - m.b - (y - yAxis.lo) / (yAxis.hi - yAxis.lo) * (H - m.t - m.b);
     for (const t of yAxis.ticks) {
@@ -206,7 +208,7 @@
     const rounds = ((p.elo || {}).rounds || []).filter((r) => isNum(r.round) && isNum(r.elo));
     if (!rounds.length) { c.appendChild(html('p', 'chart-empty', 'Noch keine ELO-Auswertung der Runden (python ml/scripts/evaluate.py).')); return c; }
     const series = [{ name: 'ELO der Runde', color: '#a66bff', points: rounds.map((r) => ({ x: r.round, y: r.elo })) }];
-    c.appendChild(lineChart({ title: 'ELO je Trainingsrunde', series, xTitle: 'Runde', yTitle: 'ELO', refLine: 1000 }));
+    c.appendChild(lineChart({ title: 'ELO je Trainingsrunde', series, xTitle: 'Runde', yTitle: 'ELO', refLine: 1000, yInclude: 1000 }));
     c.appendChild(html('p', 'chart-note', 'Rote Linie = Soldat (1000).'));
     return c;
   }

@@ -71,11 +71,11 @@ RECOMPUTE_PARAM = '''\
 RECOMPUTE = os.environ.get('TANKML_RECOMPUTE') == '1'
 
 
-def cached_csv(name):
-    """Gespeichertes Ergebnis aus MODELS_DIR oder None (bei RECOMPUTE immer None)."""
+def cached_csv(name, source='diesem Notebook'):
+    """Gespeichertes Ergebnis aus MODELS_DIR oder None (bei RECOMPUTE immer None). `source` = wer die Datei erzeugt."""
     path = MODELS_DIR / name
     if path.is_file() and not RECOMPUTE:
-        print(f'Gelesen aus {path} (zum Neuberechnen RECOMPUTE = True setzen).')
+        print(f'Gelesen aus {path}, erzeugt von {source} (zum Neuberechnen RECOMPUTE = True setzen).')
         return pd.read_csv(path)
     return None
 '''
@@ -368,12 +368,22 @@ def nb04():
                        'Zuerst trainieren wir den **Mirror** (überwachtes Lernen aus den Aufnahmen), danach entsteht der **Elite** '
                        'durch Lernen aus den eigenen Partien (Selbstspiel). Beide Modelle werden in `MODELS_DIR` gespeichert.',
                        extra_params=(
+                           "# True: alle Partien von Menschen (wie ml/scripts/train_mirror.py); False: nur OWNER_NAME\n"
+                           "ALL_HUMANS = True\n"
+                           "# True: vorhandene models/mirror.json und mirror_metrics.json (z. B. aus train_mirror.py) dürfen ersetzt werden\n"
+                           "OVERWRITE_MIRROR = False\n"
                            "# True: eine vorhandene models/elite.json (z. B. aus einem langen Lauf mit train_elite.py) darf ersetzt werden\n"
                            "OVERWRITE_ELITE = False\n" + RECOMPUTE_PARAM))
     c += [
-        new_markdown_cell('## Datensatz\n\nDerselbe Aufbau wie in Notebook 03, standardmäßig mit den gespiegelten Partien (`MIRROR = True`).'),
+        new_markdown_cell('## Datensatz\n\nDerselbe Aufbau wie in Notebook 03, standardmäßig mit den gespiegelten Partien (`MIRROR = True`). '
+                          'Mit `ALL_HUMANS = True` (Voreinstellung) lernt der Mirror wie `ml/scripts/train_mirror.py` aus **allen Partien von Menschen**, '
+                          'mit `False` nur aus denen von `OWNER_NAME`.'),
         new_code_cell('''\
-from tankml.prepare import build_dataset
+from tankml.prepare import build_dataset, select_owner
+
+if ALL_HUMANS:
+    owner_df = select_owner(df, None)   # alle Menschen; Bot-Zeilen bleiben außen vor
+print('Trainingsdaten von:', ', '.join(f'{n} ({k} Partien)' for n, k in sorted(owner_df.groupby('name')['match'].nunique().items())))
 
 from tankml.augment import mirrored_owner_rows
 from tankml.sim import Simulator
@@ -397,17 +407,33 @@ print(f'Basislinie (immer die häufigste Aktion): {base:.1%} Genauigkeit auf den
                           'Das Modell ist ein **MLP** (mehrschichtiges Perzeptron) mit ReLU-Aktivierung in den versteckten Schichten; '
                           'die Ausgabeschicht hat eine Wahrscheinlichkeit pro Aktion (Softmax). Die Gewichte werden durch Gradientenabstieg (Adam) so angepasst, dass '
                           'der Fehler (Kreuzentropie) sinkt. `max_iter` ist die Zahl der Durchläufe (Epochen) durch die Daten.\n\n'
-                          '**Alle Hyperparameter stehen zentral in `tankml/config.py`** (`MLP_PARAMS`, `SEED`) und werden beim Export als '
-                          '`meta.hyperparams` ins Modell geschrieben. So ist jedes Modell reproduzierbar: Man sieht genau, mit welchen Werten es entstand.\n\n'
+                          '**Hyperparameter:** Die Voreinstellungen stehen zentral in `tankml/config.py` (`MLP_PARAMS`, `SEED`). Gibt es schon '
+                          '`models/mirror_metrics.json` (von `train_mirror.py`, nach `--tune` mit den besten Werten der Hyperparameter-Suche), übernimmt das '
+                          'Notebook die dort gespeicherten Parameter, damit es dasselbe Modell nachbaut. Im Schnellmodus (`QUICK`) werden Netzgröße und Epochen '
+                          'verkleinert. Beim Export landen die verwendeten Werte als `meta.hyperparams` im Modell – man sieht also immer, womit es entstand.\n\n'
                           '**Regularisierung (`alpha`):** Ein Strafterm für große Gewichte. Ohne ihn lernt das Netz die wenigen Trainingspartien auswendig '
                           'und rät auf neuen Partien schlechter als „immer vor“. Welcher Wert am besten ist, klärt weiter unten die **Hyperparameter-Suche**.'),
         new_code_cell('''\
 from tankml.model import evaluate_classifier, train_mlp
 
-PARAMS_MLP = dict(config.MLP_PARAMS)
+import json
+
+PARAMS_MLP, PARAMS_SOURCE, PARAMS_FROM_SEARCH = dict(config.MLP_PARAMS), 'tankml/config.py', False
+saved_metrics_path = MODELS_DIR / 'mirror_metrics.json'
+if saved_metrics_path.is_file():
+    try:
+        saved_metrics = json.loads(saved_metrics_path.read_text(encoding='utf-8'))
+        saved_params = saved_metrics.get('params') or {}
+        PARAMS_MLP.update({k: v for k, v in saved_params.items() if k in config.MLP_PARAMS})
+        PARAMS_MLP['hidden'] = tuple(PARAMS_MLP['hidden'])
+        PARAMS_SOURCE = str(saved_metrics_path)
+        PARAMS_FROM_SEARCH = bool(saved_metrics.get('cv_used_for_selection'))
+    except (OSError, ValueError) as err:
+        print(f'Hinweis: {saved_metrics_path} nicht lesbar ({err}), nehme tankml/config.py.')
 if QUICK:
     PARAMS_MLP.update(hidden=(16,), max_iter=20)
-print('Hyperparameter (aus tankml/config.py):', PARAMS_MLP, ' Seed:', config.SEED)
+print(f'Hyperparameter (aus {PARAMS_SOURCE}{", Ergebnis einer Hyperparameter-Suche" if PARAMS_FROM_SEARCH else ""}'
+      f'{", QUICK verkleinert" if QUICK else ""}):', PARAMS_MLP, ' Seed:', config.SEED)
 clf = train_mlp(ds, params=PARAMS_MLP, seed=config.SEED)
 val = evaluate_classifier(clf, ds.X_val, ds.y_val)
 test = evaluate_classifier(clf, ds.X_test, ds.y_test)
@@ -436,14 +462,15 @@ Zusammengefasst über alle Aktionen:
 
 | Kennzahl | Bedeutung |
 |---|---|
-| **Macro-F1** | Mittel der F1-Werte, jede Aktion zählt gleich (Hauptkennzahl; seltene Aktionen wie Feuern zählen voll) |
+| **Macro-F1** | Mittel der F1-Werte, jede (vorkommende oder vorhergesagte) Aktion zählt gleich (Hauptkennzahl; seltene Aktionen wie Feuern zählen voll) |
 | Weighted-F1 | Mittel der F1-Werte, gewichtet mit der Häufigkeit der Aktion |
 | Balanced Accuracy | Mittel des Recalls je Aktion |
 | Log-Loss | Wie gut sind die *Wahrscheinlichkeiten*? Kleiner ist besser; bestraft sichere Fehler stark |
 | Top-3 | Richtige Aktion unter den drei wahrscheinlichsten |
 | F1 Drehen / Fahren / Feuern | Eine Aktion besteht aus drei Teilentscheidungen (Aktion = Drehen·6 + Fahren·2 + Feuer). Drehen und Fahren als Macro-F1 über ihre 3 Werte, Feuern als F1 der Klasse „Feuer“ |
 
-Alle Werte werden mit `labels=range(18)` und `zero_division=0` berechnet (`tankml/metrics.py`).
+Macro-F1 mittelt über die Aktionen, die im Test vorkommen oder vorhergesagt werden (scikit-learn-Standard); Tabelle je Aktion
+und Konfusionsmatrix nutzen alle 18 Aktionen (`labels=range(18)`, `zero_division=0`; `tankml/metrics.py`).
 Zum Vergleich steht daneben die **Basislinie** „immer die häufigste Aktion“.'''),
         new_code_cell('''\
 from tankml.metrics import classification_metrics, flat_scalars, full_proba, to_json
@@ -482,15 +509,19 @@ except ValueError as err:
     cv_df, cv = None, None
     print('Kreuzvalidierung nicht möglich:', err)'''),
         new_markdown_cell('### Kennzahlen-Tabelle\n\nTest = die zurückgehaltenen Testpartien (ein Wert), CV = Mittel ± Standardabweichung über die Folds. '
-                          'Die Standardabweichung zeigt, wie stark das Ergebnis von der Auswahl der Partien abhängt.'),
+                          'Die Standardabweichung zeigt, wie stark das Ergebnis von der Auswahl der Partien abhängt. Stammen die Hyperparameter '
+                          'aus einer Suche (`train_mirror.py --tune`), heißt die Spalte „CV (zur Auswahl genutzt)“: Dieser Wert ist dann leicht optimistisch, '
+                          'unabhängig ist nur der Testwert.'),
         new_code_cell('''\
 TABLE = [('Genauigkeit', 'accuracy'), ('Balanced Accuracy', 'balanced_accuracy'), ('Macro-F1', 'macro_f1'),
          ('Weighted-F1', 'weighted_f1'), ('F1 Drehen', 'turn_f1'), ('F1 Fahren', 'move_f1'), ('F1 Feuern', 'fire_f1'),
          ('Log-Loss', 'log_loss'), ('Top-3', 'top3')]
 flat, flat_base = flat_scalars(m_test), flat_scalars(m_base)
+# Stammen die Parameter aus einer Suche per CV auf denselben Partien, ist der CV-Wert leicht optimistisch
+CV_COL = 'CV (zur Auswahl genutzt)' if PARAMS_FROM_SEARCH else 'CV Mittel ± Std'
 metrics_table = pd.DataFrame([{
     'Kennzahl': label, 'Test': flat[key],
-    'CV Mittel ± Std': f'{cv[key][0]:.3f} ± {cv[key][1]:.3f}' if cv else '–',
+    CV_COL: f'{cv[key][0]:.3f} ± {cv[key][1]:.3f}' if cv else '–',
     'Basislinie (Test)': flat_base[key] if key != 'log_loss' else np.nan,
 } for label, key in TABLE]).set_index('Kennzahl')
 display(metrics_table.round(3))'''),
@@ -545,31 +576,39 @@ plt.tight_layout()
 plt.show()'''),
         new_markdown_cell('### Mirror speichern\n\n'
                           '`export_mlp` schreibt Gewichte, Merkmalsnamen, Mittelwert und Standardabweichung in eine JSON-Datei, die das Spiel lesen kann. '
-                          'Die Kennzahlen kommen in die Metadaten, die Hyperparameter als `meta.hyperparams`. Zusätzlich entsteht `mirror_metrics.json` '
-                          '(dasselbe Format wie bei `ml/scripts/train_mirror.py`); die Fortschrittsseite liest daraus Macro-F1 und F1 Feuern.'),
+                          'Die Kennzahlen kommen in die Metadaten, die Hyperparameter als `meta.hyperparams`. Zusätzlich entsteht eine Kennzahlen-Datei '
+                          '(dasselbe Format wie `mirror_metrics.json` von `ml/scripts/train_mirror.py`); die Fortschrittsseite liest daraus Macro-F1 und F1 Feuern.\n\n'
+                          '**Schutz vor Überschreiben:** Gibt es schon `mirror.json` oder `mirror_metrics.json` (z. B. vom Skript) und ist '
+                          '`OVERWRITE_MIRROR = False` (Voreinstellung), speichert das Notebook als `mirror_notebook.json` und `mirror_notebook_metrics.json`.'),
         new_code_cell('''\
-import json
 from datetime import datetime, timezone
 from tankml.export import export_mlp
 
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
-meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': OWNER_NAME,
+exists = (MODELS_DIR / 'mirror.json').is_file() or (MODELS_DIR / 'mirror_metrics.json').is_file()
+MIRROR_NAME = 'mirror_notebook' if exists and not OVERWRITE_MIRROR else 'mirror'
+if MIRROR_NAME != 'mirror':
+    print('Hinweis: Es gibt schon mirror.json/mirror_metrics.json. Damit sie nicht überschrieben werden, speichert dieses Notebook '
+          'unter mirror_notebook.json und mirror_notebook_metrics.json (zum Ersetzen OVERWRITE_MIRROR = True setzen).')
+elif exists:
+    print('Hinweis: Die vorhandene mirror.json wird durch das neu trainierte Modell ersetzt (OVERWRITE_MIRROR = True).')
+meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(),
+        'owner': 'alle Menschen' if ALL_HUMANS else OWNER_NAME, 'allHumans': ALL_HUMANS,
+        'players': sorted(owner_df['name'].unique()),
         'samples': int(len(ds.y_train)), 'valAccuracy': val['accuracy'], 'testAccuracy': test['accuracy'],
         'testTop3': test['top3'], 'testMacroF1': flat['macro_f1'], 'testFireF1': flat['fire_f1'],
         'baseline': base, 'withBots': WITH_BOTS, 'mirrored': MIRROR, 'demo': DEMO}
 if cv:
     meta.update(cvMacroF1=cv['macro_f1'][0], cvMacroF1Std=cv['macro_f1'][1], cvAccuracy=cv['accuracy'][0])
-if (MODELS_DIR / 'mirror.json').is_file():
-    print('Hinweis: Eine vorhandene mirror.json wird durch das neu trainierte Modell ersetzt.')
-mirror = export_mlp(clf, ds.features, ds.mean, ds.std, MODELS_DIR / 'mirror.json', meta,
+mirror = export_mlp(clf, ds.features, ds.mean, ds.std, MODELS_DIR / f'{MIRROR_NAME}.json', meta,
                     features_version=recs[0].header.get('featuresVersion', 1))
 hp = clf.hyperparams_
 mirror_metrics = {'test': to_json(m_test), 'cv': {k: list(v) for k, v in cv.items()} if cv else None, 'baseline': base,
-                  'cv_used_for_selection': False, 'test_matches': test_matches,
+                  'cv_used_for_selection': PARAMS_FROM_SEARCH, 'test_matches': test_matches,
                   'params': {**hp, 'hidden': list(hp['hidden'])}, 'k': K if cv else None}
-(MODELS_DIR / 'mirror_metrics.json').write_text(json.dumps(mirror_metrics, indent=1, ensure_ascii=False), encoding='utf-8')
+(MODELS_DIR / f'{MIRROR_NAME}_metrics.json').write_text(json.dumps(mirror_metrics, indent=1, ensure_ascii=False), encoding='utf-8')
 n_weights = sum(np.asarray(L['W']).size + len(L['b']) for L in mirror['layers'])
-print(f'Gespeichert: {MODELS_DIR / "mirror.json"}  ({len(mirror["features"])} Merkmale, {n_weights} Gewichte)')
+print(f'Gespeichert: {MODELS_DIR / (MIRROR_NAME + ".json")}  ({len(mirror["features"])} Merkmale, {n_weights} Gewichte)')
 print('meta.hyperparams:', mirror['meta']['hyperparams'])'''),
         new_markdown_cell('''\
 ## Hyperparameter-Suche
@@ -584,7 +623,7 @@ Unabhängig sind dann nur die Kennzahlen auf den Testpartien.'''),
         new_code_cell('''\
 from tankml.cv import grid_search
 
-tuning = cached_csv('mirror_tuning.csv')
+tuning = cached_csv('mirror_tuning.csv', 'ml/scripts/train_mirror.py --tune')
 if tuning is None:
     GRID = ({'alpha': [1.0, 3.0], 'hidden': [(8,), (16,)]} if QUICK
             else {'alpha': [1.0, 3.0], 'hidden': [(32,), (64, 64)], 'class_weight_power': [0.0, 0.5]})
@@ -610,12 +649,13 @@ auf echten, ungespiegelten Menschen-Partien:
 | `class_weights` | Spiegelung + Klassengewichte (seltene Aktionen zählen mehr) |
 
 Eine Zutat lohnt sich nur, wenn ihr Balken **über die Fehlerbalken** (± Standardabweichung) der Vergleichsvariante hinausragt.
-Die volle Studie macht `python ml/scripts/ablation.py` (Ergebnis `models/ablation.csv`). Den Vergleich der Bots im Spiel
+Die volle Studie macht `python ml/scripts/ablation.py` (Ergebnis `models/ablation.csv`); wie `train_mirror.py` lässt sie die finalen
+Testpartien weg (gleicher Split und Seed). Rechnet das Notebook selbst, nutzt es ebenfalls nur die Partien ohne die Testpartien. Den Vergleich der Bots im Spiel
 (Mirror gegen Regel-Bots und Adaptiv) übernimmt das ELO-Turnier in Notebook 05.'''),
         new_code_cell('''\
 ABLATION_LABELS = {'none': 'ohne Augmentation', 'mirror': 'Spiegelung', 'soldier_0.1': 'Spiegelung + Soldat 0,1',
                    'soldier_0.3': 'Spiegelung + Soldat 0,3', 'class_weights': 'Spiegelung + Klassengewichte'}
-ablation = cached_csv('ablation.csv')
+ablation = cached_csv('ablation.csv', 'ml/scripts/ablation.py')
 if ablation is None:
     variants = [('none', None, None, {})]
     if dev_aug is not None:
@@ -658,7 +698,7 @@ Das Ergebnis wird als `learning_curve.csv` in `MODELS_DIR` gespeichert.'''),
         new_code_cell('''\
 from tankml.cv import learning_curve
 
-lc = cached_csv('learning_curve.csv')
+lc = cached_csv('learning_curve.csv', 'Notebook 04')
 if lc is None:
     fractions, repeats = ((0.5, 1.0), 1) if QUICK else ((0.25, 0.5, 0.75, 1.0), 2)
     try:
@@ -816,47 +856,49 @@ assert mirror_path.is_file(), f'{mirror_path} fehlt. Bitte zuerst Notebook 04 au
 mirror = load_exported(mirror_path)
 print('Mirror-Metadaten:', {k: mirror['meta'][k] for k in ('trainedAt', 'samples', 'testAccuracy', 'baseline') if k in mirror['meta']})'''),
         new_markdown_cell('## Mirror auf den Testpartien\n\n'
-                          'Die Testpartien wurden nie zum Training benutzt (Aufteilung nach Partien, gleicher Seed wie in Notebook 04). '
+                          'Bewertet wird auf **denselben Testpartien wie beim Training**: `mirror_metrics.json` (von `train_mirror.py` oder Notebook 04) '
+                          'speichert ihre Partie-IDs (`test_matches`), und die Daten werden genauso ausgewählt (alle Menschen oder nur `OWNER_NAME`, laut '
+                          '`meta` des Modells). Diese Partien wurden nie zum Training benutzt – auch nicht in Kreuzvalidierung oder Hyperparameter-Suche. '
+                          'Fehlt die Liste (älteres Modell), wird der Split wie in Notebook 04 neu bestimmt; das stimmt nur, wenn seither keine Partien dazukamen.\n\n'
                           'Berichtet werden die Genauigkeit (richtige Aktion), die **Top-3-Genauigkeit** (richtige Aktion unter den 3 wahrscheinlichsten), '
-                          '**Macro-F1** (jede Aktion zählt gleich), **F1 Feuern** und die Konfusionsmatrix (Erklärung der Kennzahlen in Notebook 04).'),
+                          '**Macro-F1**, **F1 Feuern** und die Konfusionsmatrix (Erklärung der Kennzahlen in Notebook 04).'),
         new_code_cell('''\
-from tankml.model import baseline_majority, evaluate_classifier
-from tankml.prepare import build_dataset
-
-
-class ExportedModel:
-    """Packt das exportierte JSON in die predict_proba-Schnittstelle, damit evaluate_classifier es nutzen kann."""
-    classes_ = np.arange(config.ACTION_COUNT)
-
-    def __init__(self, model):
-        self.model = model
-
-    def predict_proba(self, X_scaled):
-        raw = X_scaled * np.array(self.model['std']) + np.array(self.model['mean'])   # zurück zu Rohwerten
-        return np.array([forward(self.model, row) for row in raw])
-
-
-with_bots = bool(mirror['meta'].get('withBots', False))   # so wie in Notebook 04 trainiert
-mirrored = bool(mirror['meta'].get('mirrored', False))
-aug_df = None
-if mirrored:
-    from tankml.augment import mirrored_owner_rows
-    from tankml.sim import Simulator
-    with Simulator() as sim:
-        aug_df = mirrored_owner_rows(recs, owner_df, sim)
-ds = build_dataset(owner_df, bots_df if (with_bots and len(bots_df)) else None, bot_weight=0.3, seed=0, df_aug=aug_df)
-print('Mirror wurde', 'mit' if with_bots else 'ohne', 'Bot-Daten und', 'mit' if mirrored else 'ohne',
-      'Spiegelung trainiert; der Datensatz wird entsprechend gebaut (Test = nur echte Partien).')
-assert ds.features == mirror['features'], 'Merkmalsliste weicht vom gespeicherten Modell ab (andere Daten/WITH_BOTS/MIRROR?)'
-res = evaluate_classifier(ExportedModel(mirror), ds.X_test, ds.y_test)
-base = baseline_majority(ds.y_train, ds.y_test)
-print(f'Genauigkeit  : {res["accuracy"]:.1%}')
-print(f'Top-3        : {res["top3"]:.1%}')
-print(f'Basislinie   : {base:.1%}   (immer die häufigste Aktion)')
-print(f'Testzeilen   : {len(ds.y_test)}')
-
+import json
 from tankml.metrics import classification_metrics, flat_scalars
-m_test = classification_metrics(ds.y_test, ExportedModel(mirror).predict_proba(ds.X_test), np.arange(config.ACTION_COUNT))
+from tankml.prepare import clean, select_owner, split_by_match
+
+meta = mirror.get('meta') or {}
+all_humans = bool(meta.get('allHumans', meta.get('owner') == 'alle Menschen'))
+eval_df = clean(select_owner(df, None) if all_humans else owner_df)
+print('Daten wie beim Training:', 'alle Menschen' if all_humans else f'nur {OWNER_NAME}')
+try:
+    saved_test = json.loads((MODELS_DIR / 'mirror_metrics.json').read_text(encoding='utf-8')).get('test_matches')
+except (OSError, ValueError):
+    saved_test = None
+if saved_test:
+    missing = sorted(set(saved_test) - set(eval_df['match']))
+    if missing:
+        print(f'Warnung: {len(missing)} Testpartien aus mirror_metrics.json fehlen in den Aufnahmen: {missing}')
+    is_test = eval_df['match'].isin(saved_test)
+    print(f'Testpartien aus mirror_metrics.json: {int(eval_df.loc[is_test, "match"].nunique())}')
+else:
+    split_test = split_by_match(eval_df, seed=config.SEED)[2]['match'].unique()
+    is_test = eval_df['match'].isin(split_test)
+    print('Hinweis: mirror_metrics.json ohne test_matches – Testpartien wie in Notebook 04 neu bestimmt '
+          '(gilt nur, wenn seit dem Training keine Partien dazukamen).')
+test_rows, rest_rows = eval_df[is_test], eval_df[~is_test]
+missing_f = [f for f in mirror['features'] if f not in eval_df.columns]
+assert not missing_f, f'Merkmale fehlen in den Daten: {missing_f}'
+proba = np.array([forward(mirror, row) for row in test_rows[mirror['features']].to_numpy(dtype=float)])
+y_test = test_rows['action'].to_numpy(dtype=int)
+m_test = classification_metrics(y_test, proba, np.arange(config.ACTION_COUNT))
+res = m_test
+majority = int(rest_rows['action'].mode()[0])
+base = float(np.mean(y_test == majority))
+print(f'Genauigkeit  : {m_test["accuracy"]:.1%}')
+print(f'Top-3        : {m_test["top3"]:.1%}')
+print(f'Basislinie   : {base:.1%}   (immer die häufigste Aktion der übrigen Partien)')
+print(f'Testzeilen   : {len(y_test)}')
 flat = flat_scalars(m_test)
 display(pd.Series({'Genauigkeit': flat['accuracy'], 'Balanced Accuracy': flat['balanced_accuracy'],
                    'Macro-F1': flat['macro_f1'], 'Weighted-F1': flat['weighted_f1'], 'F1 Drehen': flat['turn_f1'],
@@ -929,7 +971,7 @@ plt.show()'''),
 Siegquoten hängen davon ab, gegen wen man spielt. Eine **ELO-Zahl** fasst alle Duelle zu einer Skala zusammen: Der Unterschied
 zweier Zahlen sagt die erwartete Siegquote voraus, $P(A \\text{ schlägt } B) = 1 / (1 + 10^{(E_B - E_A)/400})$.
 Berechnet wird sie per **Bradley-Terry-Modell** (Maximum Likelihood) aus einem Turnier jeder gegen jeden; Unentschieden zählen halb,
-der **Soldat ist auf 1000 festgelegt** (Anker).
+der **Soldat ist auf 1000 festgelegt** (Anker); jeder Teilnehmer bekommt zur Stabilisierung ein virtuelles Unentschieden gegen den Soldaten (sonst hätte ein ungeschlagener Teilnehmer eine unendliche ELO-Zahl).
 
 Im Pool sind Rookie, Soldat, Adaptiv, Spiegel, Elite **und jede gespeicherte Trainingsrunde** `elite_round_N.json`. So misst man den
 Elite nicht nur gegen seinen direkten Vorgänger (das kann zyklisch werden: B schlägt A, C schlägt B, A schlägt C), sondern gegen einen
@@ -939,7 +981,7 @@ Die vollständige Bewertung macht `python ml/scripts/evaluate.py` (Ergebnis `mod
         new_code_cell('''\
 from tankml.elo import checkpoint_pool, elo_bootstrap, elo_progress
 
-elo = cached_csv('elo.csv')
+elo = cached_csv('elo.csv', 'ml/scripts/evaluate.py oder diesem Notebook')
 if elo is None:
     pool_entrants, pool_notes = checkpoint_pool(MODELS_DIR)
     for note in pool_notes:
@@ -1001,7 +1043,7 @@ Ein kleiner Abfall ist normal, ein Einbruch um 20 Prozentpunkte oder mehr deutet
         new_code_cell('''\
 from tankml.evaluate import GENERALIZATION_SCENARIOS, generalization
 
-gen = cached_csv('generalization.csv')
+gen = cached_csv('generalization.csv', 'Notebook 05')
 if gen is None:
     gen_entrants = {'soldier': {'policy': 'rules', 'level': 'soldier'}}
     gen_entrants.update({k: v for k, v in entrants.items() if k in ('mirror', 'elite')})

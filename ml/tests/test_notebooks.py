@@ -46,6 +46,9 @@ def test_notebooks_run_in_quick_mode(env_dirs, monkeypatch):
     for name in NAMES:   # in Reihenfolge: 04 schreibt die Modelle, 05/06 lesen sie
         nb = nbformat.read(NB_DIR / f'{name}.ipynb', as_version=4)
         ExecutePreprocessor(timeout=600, kernel_name='python3').preprocess(nb, {'metadata': {'path': str(NB_DIR)}})
+        if name == '05_evaluation':
+            text = ''.join(o.get('text', '') for c in nb.cells if c.cell_type == 'code' for o in c.get('outputs', []))
+            assert 'Testpartien aus mirror_metrics.json: 1' in text, '05 bewertet auf den gespeicherten Testpartien'
     assert (models / 'mirror.json').is_file() and (models / 'progress.json').is_file()
     progress = json.loads((models / 'progress.json').read_text(encoding='utf-8'))
     assert progress['winRates']
@@ -146,3 +149,30 @@ def test_recordings_without_owner_stop_the_notebook(tmp_path, monkeypatch):
     with pytest.raises(CellExecutionError, match="Keine Daten für Spieler 'Niemand'"):
         ExecutePreprocessor(timeout=600, kernel_name='python3').preprocess(nb, {'metadata': {'path': str(NB_DIR)}})
     assert not models.exists()
+
+
+def test_notebook_04_protects_mirror_uses_saved_params_and_all_humans(tmp_path, monkeypatch):
+    """Vorhandene mirror.json/mirror_metrics.json bleiben, Parameter kommen aus mirror_metrics.json,
+    und mit ALL_HUMANS (Voreinstellung) lernen alle Menschen mit (wie train_mirror.py)."""
+    rec, models = tmp_path / 'rec', tmp_path / 'models'
+    subprocess.run([sys.executable, str(REPO_ROOT / 'ml' / 'scripts' / 'generate_bot_data.py'),
+                    '--matches', '3', '--seconds', '20', '--out', str(rec)], check=True, capture_output=True)
+    make_owner_recordings(rec, OWNER)
+    make_owner_recordings(rec, 'Zweiter', tank_id=2)
+    models.mkdir()
+    (models / 'mirror.json').write_text('{"keep": "me"}', encoding='utf-8')
+    saved = {'params': {'hidden': [64, 64], 'alpha': 1.5, 'learning_rate_init': 0.001, 'max_iter': 200,
+                        'class_weight_power': 0.0, 'seed': 0}, 'cv_used_for_selection': True}
+    (models / 'mirror_metrics.json').write_text(json.dumps(saved), encoding='utf-8')
+    for key, value in (('TANKML_QUICK', '1'), ('TANKML_OWNER', OWNER), ('TANKML_RECORDINGS_DIR', str(rec)),
+                       ('TANKML_MODELS_DIR', str(models)), ('MPLBACKEND', 'Agg')):
+        monkeypatch.setenv(key, value)
+    nb = nbformat.read(NB_DIR / '04_modeling.ipynb', as_version=4)
+    ExecutePreprocessor(timeout=600, kernel_name='python3').preprocess(nb, {'metadata': {'path': str(NB_DIR)}})
+    assert (models / 'mirror.json').read_text(encoding='utf-8') == '{"keep": "me"}'
+    assert json.loads((models / 'mirror_metrics.json').read_text(encoding='utf-8')) == saved
+    model = json.loads((models / 'mirror_notebook.json').read_text(encoding='utf-8'))
+    assert model['meta']['hyperparams']['alpha'] == 1.5
+    assert model['meta']['players'] == [OWNER, 'Zweiter'] and model['meta']['allHumans'] is True
+    metrics = json.loads((models / 'mirror_notebook_metrics.json').read_text(encoding='utf-8'))
+    assert metrics['cv_used_for_selection'] is True and metrics['params']['alpha'] == 1.5

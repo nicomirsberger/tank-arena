@@ -8,6 +8,9 @@ Varianten (jeweils CV-Macro-F1 auf echten, ungespiegelten Menschen-Partien):
   soldier_0.3    Spiegelung + Soldat-Bot-Daten mit Gewicht 0,3
   class_weights  Spiegelung + Klassengewichte (class_weight_power = 1)
 
+Wie bei train_mirror.py werden zuerst die finalen Testpartien bestimmt (split_by_match(clean(owner), seed)); die
+Kreuzvalidierung läuft nur auf den übrigen Partien, damit die Entscheidung über Zutaten die Testpartien nie sieht.
+
 Soldat-Daten kommen aus --bot-data (Standard data/bot_recordings); fehlt der Ordner, werden diese Varianten
 übersprungen. Erzeugen mit: python ml/scripts/generate_bot_data.py --matches 40 --out data/bot_recordings
 """
@@ -22,7 +25,7 @@ from tankml.config import MODELS_DIR, OWNER_NAME, RECORDINGS_DIR, REPO_ROOT, SEE
 from tankml.cv import cross_validate, summarize  # noqa: E402
 from tankml.io import load_all  # noqa: E402
 from tankml.augment import mirrored_owner_rows  # noqa: E402
-from tankml.prepare import bot_rows, check_same_features, select_owner  # noqa: E402
+from tankml.prepare import bot_rows, check_same_features, clean, select_owner, split_by_match  # noqa: E402
 from tankml.sim import Simulator  # noqa: E402
 
 BOT_DIR = REPO_ROOT / 'data' / 'bot_recordings'
@@ -75,9 +78,15 @@ def main(argv=None):
             raise ValueError(f'Keine Aufzeichnungen (*.jsonl) in {args.data} gefunden.')
         check_same_features(recs)
         owner = select_owner(df, args.owner)
+        # Finaler Split wie in train_mirror.py: Testpartien bleiben aus der gesamten Ablation draußen (kein Datenleck)
+        test_matches = set(split_by_match(clean(owner), seed=args.seed)[2]['match'].unique())
+        print(f'Ablation ohne die {len(test_matches)} finalen Testpartien (Split wie train_mirror.py, Seed {args.seed}).')
+        owner = owner[~owner['match'].isin(test_matches)].reset_index(drop=True)
         bots = None
         if any(VARIANTS[v][2] is not None for v in names):
             bots, why = load_bots(args.bot_data)
+            if bots is not None:
+                bots = bots[~bots['match'].isin(test_matches)]
             if bots is None:
                 skipped = [v for v in names if VARIANTS[v][2] is not None]
                 print(f'Hinweis: {why} – Varianten {", ".join(skipped)} werden übersprungen. Soldat-Daten erzeugen mit: '
