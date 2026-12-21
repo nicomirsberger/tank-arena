@@ -2,7 +2,6 @@
 const C = require('../../constants');
 const { shuffled, placeTank } = require('../tanks');
 const { checkKillWin, teamScores } = require('../scoring');
-const { connectedHumans } = require('../util');
 
 module.exports = {
   name: 'teams',
@@ -46,7 +45,7 @@ module.exports = {
     const active = [...game.tanks.values()].filter((x) => x.connected);
     const t0 = active.filter((x) => x.team === 0).length;
     const t1 = active.filter((x) => x.team === 1).length;
-    return t0 === 0 || t1 === 0 || connectedHumans(game) === 0 ? 'players' : null;
+    return t0 === 0 || t1 === 0 || game.humansPresent() === 0 ? 'players' : null;
   },
 
   decorateResult(game, result) {

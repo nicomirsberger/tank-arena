@@ -25,6 +25,7 @@
     stop();
     S.meta = msg;
     S.myId = id;
+    S.spectator = !msg.players.some((p) => p.id === id); // Zuschauer: kein eigener Panzer
     S.infoById = new Map();
     S.scores = new Map();
     for (const p of msg.players) {
@@ -62,6 +63,10 @@
     S.hudEl.killfeed.innerHTML = '';
     S.hudEl.respawn.classList.add('hidden');
     S.hudEl.help.classList.remove('fade');
+    if (!S.helpHtml) S.helpHtml = S.hudEl.help.innerHTML;
+    S.hudEl.help.innerHTML = S.spectator
+      ? 'Zuschauermodus: Die Bots spielen gegeneinander · <kbd>B</kbd> Bot-Gehirn'
+      : S.helpHtml;
     TG.hud.buildPowerupHud();
     TG.hud.renderScores();
 
@@ -94,7 +99,7 @@
     S.rafId = requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - S.lastFrame) / 1000);
     S.lastFrame = now;
-    if (!S.ended && now - S.lastInputSent > 1000) TG.input.syncInput(true); // Sicherheits-Wiederholung
+    if (!S.ended && !S.spectator && now - S.lastInputSent > 1000) TG.input.syncInput(true); // Sicherheits-Wiederholung
 
     const rs = TG.net.renderState(now);
     TG.fx.updateParticles(dt);

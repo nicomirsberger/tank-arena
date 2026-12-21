@@ -41,8 +41,9 @@ class Game {
    * @param {(buildFor:(viewerId:number|null)=>object)=>void} [opts.sendState]
    * @param {object} [opts.models] geladene Bot-Modelle (für Überlebensmodus-Wellen)
    * @param {(game:Game, tank:object)=>{tick:Function}} [opts.botFactory] erzeugt den Controller eines Wellen-Bots
+   * @param {number[]} [opts.spectators] Ids der Zuschauer (Menschen ohne Panzer, halten die Partie am Leben)
    */
-  constructor({ players, settings, broadcast, onEnd, rng = Math.random, sendState, models = {}, botFactory }) {
+  constructor({ players, settings, broadcast, onEnd, rng = Math.random, sendState, models = {}, botFactory, spectators = [] }) {
     this.settings = settings;
     this.broadcast = broadcast;
     this.onEnd = onEnd;
@@ -71,6 +72,7 @@ class Game {
     this.timeLimit = settings.winType === 'time' ? settings.minutes * 60 : null;
     this.controllers = [];
     this.listeners = new Map();
+    this.spectators = new Set(spectators);
 
     for (const p of players) this.addTank(p);
     this.mode.setup(this);
@@ -234,7 +236,20 @@ class Game {
     if (tank) tank.input = bits & 31;
   }
 
+  /** Anwesende Menschen: verbundene menschliche Panzer plus Zuschauer. */
+  humansPresent() {
+    let n = this.spectators.size;
+    for (const t of this.tanks.values()) if (t.connected && t.kind !== 'bot') n++;
+    return n;
+  }
+
   removePlayer(id) {
+    if (this.spectators.delete(id)) {
+      if (this.ended) return;
+      const reason = this.mode.onPlayerLeft(this);
+      if (reason) this.finish(reason);
+      return;
+    }
     const tank = this.tanks.get(id);
     if (!tank || !tank.connected) return;
     tank.connected = false;

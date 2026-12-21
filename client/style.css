@@ -200,6 +200,11 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .badge.you { background: rgba(34, 211, 238, 0.14); color: #7de6f7; }
 .badge.team { background: color-mix(in srgb, var(--tc) 18%, transparent); color: var(--tc); }
 .badge.bot { background: rgba(167, 139, 250, 0.16); color: #c4b5fd; }
+.badge.spectator { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.spectate-toggle { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 14px; cursor: pointer; }
+.spectate-toggle .muted { font-size: 12px; }
+.spectate-toggle.disabled { opacity: 0.5; cursor: not-allowed; }
+.hud-status .spectator-tag { color: #cbd5e1; background: rgba(148, 163, 184, 0.18); border-radius: 6px; padding: 2px 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
 .bot-add { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .bot-select {
   font: inherit; font-size: 13px; font-weight: 600; color: var(--text, #e8ecf4);
