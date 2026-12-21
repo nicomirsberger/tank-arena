@@ -141,3 +141,31 @@ def test_tournament_entrants_uses_earliest_round(tmp_path):
         (tmp_path / f'{n}.json').write_text(tiny)
     entrants, _ = tournament_entrants(tmp_path, early_generation=True)
     assert list(entrants) == ['rookie', 'soldier', 'mirror', 'elite_round1', 'elite']
+
+
+def test_build_progress_with_elo(tmp_path):
+    elo = pd.DataFrame([{'entrant': 'soldier', 'elo': 1000.0, 'ci_lo': 990.0, 'ci_hi': 1010.0},
+                        {'entrant': 'elite_round_3', 'elo': 1100.0, 'ci_lo': 1050.0, 'ci_hi': 1150.0}])
+    prog = build_progress([], 'Ich', None, tmp_path, elo=elo)
+    assert prog['elo']['ratings'][1] == {'entrant': 'elite_round_3', 'elo': 1100.0, 'ci_lo': 1050.0, 'ci_hi': 1150.0}
+    assert prog['elo']['rounds'] == [{'round': 3, 'elo': 1100.0}]
+    assert 'elo' not in build_progress([], 'Ich', None, tmp_path)
+
+
+def test_generalization_table():
+    from tankml.evaluate import generalization
+    with Simulator() as sim:
+        df = generalization(sim, {'rookie': ROOKIE, 'soldier': SOLDIER}, seeds=[1, 2], seconds=10)
+    assert list(df.columns) == ['scenario', 'entrant', 'opponent', 'win_rate', 'kd', 'fallbacks']
+    assert set(df['scenario']) == {'standard', 'open', 'dense', 'vs_camper', 'vs_random'}
+    assert len(df) == 2 * 5
+    assert df['win_rate'].between(0, 1).all() and (df['kd'] >= 0).all()
+    assert set(df[df['scenario'] == 'vs_camper']['opponent']) == {'camper'}
+    assert set(df[df['scenario'] == 'open']['opponent']) == {'soldier'}
+    assert (df['fallbacks'] == 0).all()
+
+
+def test_generalization_rejects_bench_overlapping_seeds():
+    from tankml.evaluate import generalization
+    with pytest.raises(ValueError):
+        generalization(None, {'soldier': SOLDIER}, seeds=[10_000])

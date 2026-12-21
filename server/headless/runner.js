@@ -10,7 +10,8 @@ const fs = require('fs');
 const readline = require('readline');
 const C = require('../constants');
 const { Game } = require('../game');
-const { mergeRects } = require('../map');
+const { mergeRects, MAP_STYLES } = require('../map');
+const { createScriptedPolicy } = require('../bots/policies/scripted');
 const { mulberry32 } = require('../util/rng');
 const { BotController } = require('../bots/BotController');
 const { createPolicy, loadModels } = require('../bots/levels');
@@ -32,12 +33,21 @@ function parseMatch(cmd) {
   const seconds = cmd.seconds === undefined ? 120 : cmd.seconds;
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 36000) throw new Error('seconds must be in (0, 36000]');
   if (!Array.isArray(cmd.bots) || cmd.bots.length < 1 || cmd.bots.length > 8) throw new Error('bots must be a list of 1..8 entries');
+  const mapStyle = cmd.mapStyle === undefined ? 'standard' : cmd.mapStyle;
+  if (!MAP_STYLES.includes(mapStyle)) throw new Error(`unknown map style: ${mapStyle}`);
   const models = typeof cmd.modelsDir === 'string' ? loadModels(cmd.modelsDir) : loadModels();
   const specs = cmd.bots.map((b, i) => {
     if (!b || typeof b !== 'object') throw new Error(`bot ${i}: invalid entry`);
     const policyKind = b.policy || 'rules';
-    if (!['rules', 'level', 'mlp'].includes(policyKind)) throw new Error(`bot ${i}: unknown policy: ${policyKind}`);
+    if (!['rules', 'level', 'mlp', 'scripted'].includes(policyKind)) throw new Error(`bot ${i}: unknown policy: ${policyKind}`);
     const rng = mulberry32((Math.imul(seed >>> 0, 2654435761) + i + 1) >>> 0);
+    if (policyKind === 'scripted') {
+      try {
+        return { level: 'scripted', policy: createScriptedPolicy(b.name) };
+      } catch (err) {
+        throw new Error(`bot ${i}: ${err.message}`);
+      }
+    }
     if (policyKind === 'mlp') {
       const model = loadModel(b.model);
       if (!model) throw new Error(`bot ${i}: invalid mlp model`);
@@ -57,12 +67,12 @@ function parseMatch(cmd) {
     make(() => ({ botKills: 0, botDeaths: 0, humanKills: 0, humanDeaths: 0 })); // früh prüfen (-> ok:false)
     return { level, policyFactory: make };
   });
-  return { mode, seed, seconds, specs };
+  return { mode, seed, seconds, specs, mapStyle };
 }
 
 /** Spielt eine Partie bis zum Ende; optional mit Recorder. Liefert { result, file }. */
 async function playMatch(cmd, recordFile) {
-  const { mode, seed, seconds, specs } = parseMatch(cmd);
+  const { mode, seed, seconds, specs, mapStyle } = parseMatch(cmd);
   const settings = { mode, winType: 'time', kills: 0, minutes: seconds / 60 };
   const players = specs.map((s, i) => ({
     id: i + 1,
@@ -75,7 +85,7 @@ async function playMatch(cmd, recordFile) {
   let result = null;
   const game = new Game({
     players, settings, rng: mulberry32(seed),
-    broadcast() {}, sendState() {}, onEnd: (r) => { result = r; },
+    mapStyle, broadcast() {}, sendState() {}, onEnd: (r) => { result = r; },
   });
   specs.forEach((s, i) => game.addController(new BotController({ tankId: i + 1, policy: s.policy, policyFactory: s.policyFactory, decideEvery: C.BOT_DECIDE_EVERY })));
 
@@ -116,6 +126,7 @@ async function playMatch(cmd, recordFile) {
   return {
     result: {
       duration: result.duration, reason: result.reason, winner: result.winner, teamScores: result.teamScores, bots,
+      mapFallback: game.map.fallback || null,
     },
     file: rec ? rec.file : undefined,
   };
