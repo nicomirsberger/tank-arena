@@ -5,6 +5,7 @@
 const fs = require('fs');
 const { FEATURE_NAMES, FEATURES_VERSION } = require('../features');
 const { ACTION_COUNT } = require('../actions');
+const { explainDecision } = require('../explain');
 
 /**
  * Temperatur von Mirror und Elite im Spiel; auch Voreinstellung im Headless-Runner (Turnier, Evolution).
@@ -108,11 +109,13 @@ function createMlpPolicy(model, { temperature = MODEL_TEMPERATURE, greedy = fals
   const std = model.std.map((s) => (Math.abs(s) < 1e-8 ? 1 : s));
   return {
     name: 'mlp',
-    decide(view, features, rng) {
+    decide(view, features, rng, { explain = false } = {}) {
       const x = idx.map((j, i) => (features[j] - model.mean[i]) / std[i]);
       const probs = forward(model, x);
       const action = greedy ? argmax(probs) : sample(probs, temperature, rng ? rng() : Math.random());
-      return { action, probs, label };
+      const out = { action, probs, label };
+      if (explain) out.explain = explainDecision(model, x, action);
+      return out;
     },
   };
 }

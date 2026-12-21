@@ -61,8 +61,9 @@ class BotController {
     if (game.tickCount % this.decideEvery !== this.tankId % this.decideEvery) return;
     const view = buildView(game, this.tankId);
     const features = extractFeatures(view, tank.input); // tank.input = Bits der eigenen letzten Entscheidung
-    const { action, probs, label } = this.policy.decide(view, features, game.rng);
-    this.last = { action, probs, label };
+    // Erklärung (Gradient x Eingabe) nur, wenn jemand das Bot-Gehirn ansieht
+    const { action, probs, label, explain } = this.policy.decide(view, features, game.rng, { explain: !!game.brainEnabled });
+    this.last = { action, probs, label, explain: explain || [] };
     game.setInput(this.tankId, actionToBits(action));
   }
 }
