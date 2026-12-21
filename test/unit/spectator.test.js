@@ -144,3 +144,21 @@ test('Teams: Zuschauer bekommt kein Team und zählt nicht zu den 4 Spielern', (t
   assert.deepStrictEqual(teams.filter((x) => x === 0).length, 2);
   assert.deepStrictEqual(teams.filter((x) => x === 1).length, 2);
 });
+
+test('Zuschauer trennt sich, ein spielender Mensch + ein Bot bleiben: Partie läuft weiter', (t) => {
+  const { room, msg, join } = makeRoom();
+  t.after(() => room.stopGame());
+  const host = join('Anna');
+  const ben = join('Ben');
+  msg(host, { t: 'spectate', on: true });
+  msg(host, { t: 'addBot', level: 'rookie' });
+  msg(host, { t: 'start' });
+  const game = room.game;
+  assert.strictEqual(game.tanks.size, 2);
+  room.disconnect(host);
+  assert.ok(!game.ended, 'Partie läuft weiter');
+  assert.strictEqual(room.phase, 'game');
+  assert.strictEqual(room.game, game);
+  assert.strictEqual(room.bots().length, 1, 'Bot bleibt');
+  assert.ok(room.players.has(ben.playerId));
+});

@@ -74,28 +74,27 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-/** Liest höchstens `max` Bytes ab `pos` (synchron, Datei bleibt nicht offen). */
-function readChunk(file, pos, max) {
-  const fd = fs.openSync(file, 'r');
+/** Liest höchstens `max` Bytes ab `pos` (asynchron, Datei wird wieder geschlossen). */
+async function readChunk(file, pos, max) {
+  const fh = await fs.promises.open(file, 'r');
   try {
     const buf = Buffer.alloc(max);
-    const n = fs.readSync(fd, buf, 0, max, pos);
-    return buf.subarray(0, n).toString('utf8');
+    const { bytesRead } = await fh.read(buf, 0, max, pos);
+    return buf.subarray(0, bytesRead).toString('utf8');
   } finally {
-    fs.closeSync(fd);
+    await fh.close();
   }
 }
 
 /** Kopfzeile lesen; Dauer aus der Ergebniszeile, sonst aus dem letzten Snapshot (nur Dateiende lesen). */
-function describeRecording(file) {
-  const size = fs.statSync(file).size;
-  let head = readChunk(file, 0, Math.min(size, 256 * 1024));
+async function describeRecording(file, size) {
+  let head = await readChunk(file, 0, Math.min(size, 256 * 1024));
   const nl = head.indexOf('\n');
   if (nl >= 0) head = head.slice(0, nl);
   const header = JSON.parse(head);
   if (!header || header.type !== 'header') return null;
   const tailStart = Math.max(0, size - 256 * 1024);
-  const lines = readChunk(file, tailStart, size - tailStart).split('\n');
+  const lines = (await readChunk(file, tailStart, size - tailStart)).split('\n');
   let durationS = 0;
   for (let i = lines.length - 1; i >= (tailStart > 0 ? 1 : 0); i--) { // erste Zeile kann abgeschnitten sein
     const line = lines[i].trim();
@@ -113,28 +112,44 @@ function describeRecording(file) {
   };
 }
 
-/** Alle Aufnahmen beider Quellen, neueste zuerst; fehlende Ordner und kaputte Dateien werden übersprungen. */
-function listRecordings(sources) {
+/**
+ * Alle Aufnahmen beider Quellen, neueste zuerst. Nur echte Dateien (keine Symlinks); fehlende Ordner und
+ * kaputte Dateien werden übersprungen. `cache` (Pfad -> {mtimeMs, size, info}) verhindert, dass unveränderte
+ * Dateien bei jeder Anfrage neu gelesen werden.
+ */
+async function listRecordings(sources, cache) {
   const list = [];
+  const seen = new Set();
   for (const [source, dir] of Object.entries(sources)) {
     if (!dir) continue;
     let names;
-    try { names = fs.readdirSync(dir); } catch (e) { continue; }
+    try { names = await fs.promises.readdir(dir); } catch (e) { continue; }
     for (const file of names) {
       if (!REPLAY_FILE_RE.test(file)) continue;
+      const full = path.join(dir, file);
       try {
-        const info = describeRecording(path.join(dir, file));
-        if (info) list.push({ file, source, ...info });
-      } catch (e) { /* unlesbare Datei: nicht anzeigen */ }
+        const st = await fs.promises.lstat(full);
+        if (!st.isFile()) continue; // Symlinks, Ordner usw. nie
+        seen.add(full);
+        let hit = cache.get(full);
+        if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) {
+          let info = null;
+          try { info = await describeRecording(full, st.size); } catch (e) { /* unlesbar: nicht anzeigen */ }
+          hit = { mtimeMs: st.mtimeMs, size: st.size, info };
+          cache.set(full, hit);
+        }
+        if (hit.info) list.push({ file, source, ...hit.info });
+      } catch (e) { /* Datei verschwunden: überspringen */ }
     }
   }
+  for (const key of cache.keys()) if (!seen.has(key)) cache.delete(key);
   const key = (e) => e.startedAt || '';
   list.sort((a, b) => (key(b) > key(a) ? 1 : key(b) < key(a) ? -1 : a.file.localeCompare(b.file)));
   return list;
 }
 
-/** GET /api/recordings/<source>/<file>: nur exakt ein Dateiname aus einer der zwei Quellen. */
-function serveRecording(sources, rawRest, res) {
+/** GET /api/recordings/<source>/<file>: nur exakt ein Dateiname aus einer der zwei Quellen, nur echte Dateien. */
+async function serveRecording(sources, rawRest, res) {
   const parts = rawRest.split('/');
   let source;
   let file;
@@ -149,11 +164,16 @@ function serveRecording(sources, rawRest, res) {
   }
   const dir = sources[source];
   if (!dir) return sendJson(res, 404, { message: 'Nicht gefunden.' });
-  fs.readFile(path.join(dir, file), (err, data) => {
-    if (err) return sendJson(res, 404, { message: 'Nicht gefunden.' });
+  const full = path.join(dir, file);
+  try {
+    const st = await fs.promises.lstat(full);
+    if (!st.isFile()) return sendJson(res, 404, { message: 'Nicht gefunden.' }); // Symlink -> 404
+    const data = await fs.promises.readFile(full);
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(data);
-  });
+  } catch (e) {
+    sendJson(res, 404, { message: 'Nicht gefunden.' });
+  }
 }
 
 /** Feste Werte, die der Replay-Player zum Zeichnen braucht (wie in der Startnachricht). */
@@ -213,6 +233,7 @@ function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, re
   });
   // Replay-Quellen: Aufzeichnungen des Servers und Showcase-Replays (record_showcase.py)
   const replaySources = () => ({ recordings: room.recordDir, replays: replayDir });
+  const recordingCache = new Map(); // Pfad -> {mtimeMs, size, info}
   // Diagnose: meldet, sobald ein anderes Gerät den Server erreicht
   const seen = new Set();
   const noteClient = (socket) => {
@@ -226,8 +247,16 @@ function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, re
     noteClient(req.socket);
     const pathname = (req.url || '').split('?')[0];
     if (pathname === '/data/progress.json') return serveProgress(room.modelsDir, res);
-    if (pathname === '/api/recordings') return sendJson(res, 200, listRecordings(replaySources()));
-    if (pathname.startsWith('/api/recordings/')) return serveRecording(replaySources(), pathname.slice('/api/recordings/'.length), res);
+    if (pathname === '/api/recordings') {
+      listRecordings(replaySources(), recordingCache)
+        .then((list) => sendJson(res, 200, list))
+        .catch(() => sendJson(res, 500, { message: 'Liste nicht lesbar.' }));
+      return undefined;
+    }
+    if (pathname.startsWith('/api/recordings/')) {
+      serveRecording(replaySources(), pathname.slice('/api/recordings/'.length), res);
+      return undefined;
+    }
     if (pathname === '/api/replay-meta') return sendJson(res, 200, replayMeta());
     if (pathname === '/progress') req.url = '/progress.html';
     if (pathname === '/replay') req.url = '/replay.html';

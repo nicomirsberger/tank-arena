@@ -1,7 +1,7 @@
 /**
  * Replay-API: Liste der Aufnahmen und Auslieferung einzelner JSONL-Dateien (Task D1).
  */
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -11,9 +11,15 @@ const { createServer } = require('../../server');
 
 const FIXTURE = path.join(__dirname, '..', 'fixtures', 'fixture_recording.jsonl');
 
+const created = [];
 function tmpDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  created.push(dir);
+  return dir;
 }
+after(() => {
+  for (const dir of created.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 /** GET mit unverändertem Pfad (kein Normalisieren von ../ durch den Client). */
 function get(port, rawPath) {
@@ -120,4 +126,40 @@ test('Replay-Seite: /replay liefert replay.html, Lobby verlinkt sie', async () =
     assert.ok(Array.isArray(m.colors) && m.colors.length >= 8);
     assert.strictEqual(m.consts.tankRadius, 19);
   });
+});
+
+test('Replay-API: Symlinks werden weder gelistet noch ausgeliefert (404)', async () => {
+  const rec = tmpDir('rec-');
+  const outside = tmpDir('draussen-');
+  const secret = path.join(outside, 'geheim.jsonl');
+  fs.copyFileSync(FIXTURE, secret);
+  fs.symlinkSync(secret, path.join(rec, 'link.jsonl'));
+  await withServer({ recordDir: rec, replayDir: null }, async (port) => {
+    assert.deepStrictEqual(JSON.parse((await get(port, '/api/recordings')).body), []);
+    const res = await get(port, '/api/recordings/recordings/link.jsonl');
+    assert.strictEqual(res.status, 404);
+    assert.ok(!res.body.includes('"header"'));
+  });
+});
+
+test('Replay-API: Liste wird je Datei (Pfad, mtime, Größe) zwischengespeichert', async () => {
+  const rec = tmpDir('rec-');
+  fs.copyFileSync(FIXTURE, path.join(rec, 'a.jsonl'));
+  const origOpen = fs.promises.open;
+  const opened = [];
+  fs.promises.open = (file, ...rest) => { opened.push(String(file)); return origOpen.call(fs.promises, file, ...rest); };
+  try {
+    await withServer({ recordDir: rec, replayDir: null }, async (port) => {
+      assert.strictEqual(JSON.parse((await get(port, '/api/recordings')).body).length, 1);
+      assert.ok(opened.some((f) => f.endsWith('a.jsonl')), 'erster Aufruf liest die Datei');
+      opened.length = 0;
+      assert.strictEqual(JSON.parse((await get(port, '/api/recordings')).body).length, 1);
+      assert.deepStrictEqual(opened, [], 'zweiter Aufruf liest keine Datei erneut');
+      fs.copyFileSync(FIXTURE, path.join(rec, 'b.jsonl'));
+      assert.strictEqual(JSON.parse((await get(port, '/api/recordings')).body).length, 2);
+      assert.deepStrictEqual([...new Set(opened.map((f) => path.basename(f)))], ['b.jsonl'], 'nur die neue Datei wird gelesen');
+    });
+  } finally {
+    fs.promises.open = origOpen;
+  }
 });
