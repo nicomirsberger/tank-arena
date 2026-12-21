@@ -9,7 +9,11 @@ const os = require('os');
 const { WebSocketServer } = require('ws');
 const { Room } = require('./room');
 
+const C = require('./constants');
+
 const CLIENT_DIR = path.join(__dirname, '..', 'client');
+const DEFAULT_REPLAY_DIR = path.join(__dirname, '..', 'data', 'replays');
+const REPLAY_FILE_RE = /^[\w.-]+\.jsonl$/;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -63,6 +67,106 @@ function serveProgress(modelsDir, res) {
   });
 }
 
+// ------------------------------------------------------------------ Replays
+
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+/** Liest höchstens `max` Bytes ab `pos` (synchron, Datei bleibt nicht offen). */
+function readChunk(file, pos, max) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(max);
+    const n = fs.readSync(fd, buf, 0, max, pos);
+    return buf.subarray(0, n).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Kopfzeile lesen; Dauer aus der Ergebniszeile, sonst aus dem letzten Snapshot (nur Dateiende lesen). */
+function describeRecording(file) {
+  const size = fs.statSync(file).size;
+  let head = readChunk(file, 0, Math.min(size, 256 * 1024));
+  const nl = head.indexOf('\n');
+  if (nl >= 0) head = head.slice(0, nl);
+  const header = JSON.parse(head);
+  if (!header || header.type !== 'header') return null;
+  const tailStart = Math.max(0, size - 256 * 1024);
+  const lines = readChunk(file, tailStart, size - tailStart).split('\n');
+  let durationS = 0;
+  for (let i = lines.length - 1; i >= (tailStart > 0 ? 1 : 0); i--) { // erste Zeile kann abgeschnitten sein
+    const line = lines[i].trim();
+    if (!line) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch (e) { continue; } // halbe Zeile (laufende Aufnahme)
+    if (obj.type === 'result' && Number.isFinite(obj.duration)) { durationS = obj.duration; break; }
+    if (obj.type === 'snap' && Number.isFinite(obj.t)) { durationS = obj.t; break; }
+  }
+  return {
+    mode: (header.settings && header.settings.mode) || 'ffa',
+    startedAt: header.startedAt || null,
+    players: (header.players || []).map((p) => p.name),
+    durationS: Math.round(durationS * 10) / 10,
+  };
+}
+
+/** Alle Aufnahmen beider Quellen, neueste zuerst; fehlende Ordner und kaputte Dateien werden übersprungen. */
+function listRecordings(sources) {
+  const list = [];
+  for (const [source, dir] of Object.entries(sources)) {
+    if (!dir) continue;
+    let names;
+    try { names = fs.readdirSync(dir); } catch (e) { continue; }
+    for (const file of names) {
+      if (!REPLAY_FILE_RE.test(file)) continue;
+      try {
+        const info = describeRecording(path.join(dir, file));
+        if (info) list.push({ file, source, ...info });
+      } catch (e) { /* unlesbare Datei: nicht anzeigen */ }
+    }
+  }
+  const key = (e) => e.startedAt || '';
+  list.sort((a, b) => (key(b) > key(a) ? 1 : key(b) < key(a) ? -1 : a.file.localeCompare(b.file)));
+  return list;
+}
+
+/** GET /api/recordings/<source>/<file>: nur exakt ein Dateiname aus einer der zwei Quellen. */
+function serveRecording(sources, rawRest, res) {
+  const parts = rawRest.split('/');
+  let source;
+  let file;
+  try {
+    if (parts.length !== 2) throw new Error('Pfad');
+    [source, file] = parts.map(decodeURIComponent);
+  } catch (e) {
+    return sendJson(res, 400, { message: 'Ungültiger Pfad.' });
+  }
+  if (!Object.prototype.hasOwnProperty.call(sources, source) || !REPLAY_FILE_RE.test(file)) {
+    return sendJson(res, 400, { message: 'Ungültiger Pfad.' });
+  }
+  const dir = sources[source];
+  if (!dir) return sendJson(res, 404, { message: 'Nicht gefunden.' });
+  fs.readFile(path.join(dir, file), (err, data) => {
+    if (err) return sendJson(res, 404, { message: 'Nicht gefunden.' });
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(data);
+  });
+}
+
+/** Feste Werte, die der Replay-Player zum Zeichnen braucht (wie in der Startnachricht). */
+function replayMeta() {
+  return {
+    arena: { w: C.ARENA_W, h: C.ARENA_H, cell: C.CELL },
+    colors: C.COLORS,
+    teams: C.TEAMS,
+    powerupTypes: C.POWERUP_TYPES,
+    consts: { tankRadius: C.TANK_RADIUS, bulletRadius: C.BULLET_RADIUS, mineRadius: C.MINE_RADIUS, tickRate: C.TICK_RATE },
+  };
+}
+
 /** Alle IPv4-Adressen im lokalen Netz (für die Startausgabe). */
 function lanAddresses() {
   const result = [];
@@ -99,13 +203,16 @@ function addressScore(name, address) {
  * Erzeugt und startet den Server.
  * @param {string} [opts.modelsDir] Ordner mit mirror.json / elite.json (Standard models/)
  * @param {string|null} [opts.recordDir] Ordner für Aufzeichnungen (Standard data/recordings, null = aus)
+ * @param {string|null} [opts.replayDir] Ordner mit Showcase-Replays (Standard data/replays, null = keiner)
  * @returns {Promise<{port:number, room:Room, close:Function}>}
  */
-function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, recordDir, modelsDir } = {}) {
+function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, recordDir, modelsDir, replayDir = DEFAULT_REPLAY_DIR } = {}) {
   const room = new Room({
     ...(recordDir === undefined ? {} : { recordDir }),
     ...(modelsDir === undefined ? {} : { modelsDir }),
   });
+  // Replay-Quellen: Aufzeichnungen des Servers und Showcase-Replays (record_showcase.py)
+  const replaySources = () => ({ recordings: room.recordDir, replays: replayDir });
   // Diagnose: meldet, sobald ein anderes Gerät den Server erreicht
   const seen = new Set();
   const noteClient = (socket) => {
@@ -119,7 +226,11 @@ function createServer({ port = 3000, host = '0.0.0.0', onRemoteClient = null, re
     noteClient(req.socket);
     const pathname = (req.url || '').split('?')[0];
     if (pathname === '/data/progress.json') return serveProgress(room.modelsDir, res);
+    if (pathname === '/api/recordings') return sendJson(res, 200, listRecordings(replaySources()));
+    if (pathname.startsWith('/api/recordings/')) return serveRecording(replaySources(), pathname.slice('/api/recordings/'.length), res);
+    if (pathname === '/api/replay-meta') return sendJson(res, 200, replayMeta());
     if (pathname === '/progress') req.url = '/progress.html';
+    if (pathname === '/replay') req.url = '/replay.html';
     serveStatic(req, res);
   });
   const wss = new WebSocketServer({ server: httpServer, maxPayload: 4096 });
