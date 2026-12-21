@@ -1,0 +1,16 @@
+scenario,entrant,opponent,win_rate,kd,fallbacks
+standard,soldier,soldier,0.3,0.8974358974358975,0
+standard,mirror,soldier,0.0,0.25,0
+standard,elite,soldier,0.0,0.16279069767441862,0
+open,soldier,soldier,0.5,1.0,0
+open,mirror,soldier,0.0,0.29310344827586204,0
+open,elite,soldier,0.0,0.10666666666666667,0
+dense,soldier,soldier,0.4,0.88,0
+dense,mirror,soldier,0.3,0.3235294117647059,0
+dense,elite,soldier,0.1,0.15789473684210525,0
+vs_camper,soldier,camper,0.5,0.8,0
+vs_camper,mirror,camper,0.1,0.041666666666666664,0
+vs_camper,elite,camper,0.1,0.037037037037037035,0
+vs_random,soldier,random,0.7,2.6,0
+vs_random,mirror,random,0.1,0.043478260869565216,0
+vs_random,elite,random,0.1,0.034482758620689655,0

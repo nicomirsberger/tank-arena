@@ -206,7 +206,15 @@ kosten aber zu viel Genauigkeit bei den übrigen Aktionen.
 
 **Lernkurve** (Notebook 04, `models/learning_curve.csv`): Macro-F1 bei wachsendem Anteil der Trainingspartien.
 
-<!-- LEARNING_CURVE -->
+| Anteil Trainingspartien | Partien (Ø) | Macro-F1 (CV) | Genauigkeit |
+|---|---|---|---|
+| 25 % | 2,6 | 0,307 ± 0,039 | 0,594 |
+| 50 % | 4,6 | 0,345 ± 0,020 | 0,622 |
+| 75 % | 7,0 | 0,361 ± 0,024 | 0,634 |
+| 100 % | 9,0 | 0,374 ± 0,032 | 0,632 |
+
+Die Kurve steigt bis zum Schluss und flacht noch nicht ab: **Mehr menschliche Partien würden den Spiegel weiter verbessern.**
+Das ist der wirksamste nächste Schritt; mehr Bot-Daten helfen dagegen nicht (Ablation).
 
 **Elite = gewichtetes Imitationslernen aus Selbstspiel.** Start ist der Spiegel, dann in jeder Runde:
 
@@ -252,17 +260,54 @@ Im Bench gewinnt der getunte Spiegel 24 % der Duelle gegen den Soldaten (vorher 
 
 **Elite:** Turnier aller Stufen gegeneinander, Siegquoten mit 95-%-Konfidenzintervall (Wilson), Verlauf je Trainingsrunde (`models/elite_history.csv`).
 
-<!-- ELITE -->
+Verlauf des letzten Trainings (`models/elite_history.csv`, je 80 Bench-Partien):
+
+| Runde | gegen Soldat | gegen Spiegel | K/D | Schüsse/Partie | Strecke/Partie | Gate |
+|---|---|---|---|---|---|---|
+| 0 (Start = Spiegel) | 24 % | 44 % | 0,21 | 37 | 4517 px | – |
+| 1–8 | 4–15 % | 35–46 % | 0,08–0,15 | 30–42 | 4790–5400 px | verworfen |
+| 9 | 18 % | 51 % | 0,20 | 41 | 4901 px | **übernommen** |
+| 10 | 13 % | 39 % | 0,11 | 35 | 4955 px | verworfen |
+
+**Abgleich mit Phase 1 (Elite):** Das Ziel „Elite schlägt den Spiegel“ ist **nicht erreicht**. Runde 9 kam nur knapp durch das
+Gate (Punktzahl 34,4 % gegen 33,8 %), im unabhängigen Turnier (unten) liegt der Elite sogar unter dem Spiegel. Die Übernahme war
+also Rauschen der 80 Bench-Partien. Ursachen: Der getunte Spiegel ist ein viel stärkerer Startpunkt als früher, und
+Abschuss-gewichtete Züge aus Selbstspiel enthalten wenig Signal (K/D unter 0,25). Nächste Schritte: strengeres Gate
+(mehr Bench-Partien oder Mindestvorsprung), mehr Selbstspiel je Runde, längerer Belohnungshorizont.
 
 **ELO** (`models/elo.csv`): Bradley-Terry-Modell über Rookie, Soldat, Adaptiv, Spiegel, Elite und alle `elite_round_*`;
 Soldat = 1000, ein virtuelles Unentschieden gegen den Soldaten stabilisiert die Schätzung, 95-%-Intervalle per Bootstrap.
 
-<!-- ELO -->
+Ergebnis (`python ml/scripts/evaluate.py --seeds 10`, je Paar 20 Duelle à 60 s):
+
+| Stufe | ELO | 95-%-Intervall |
+|---|---|---|
+| Adaptiv | 1015 | 964–1068 |
+| Soldat | 1000 | (Anker) |
+| Rookie | 784 | 726–828 |
+| Spiegel | 753 | 711–788 |
+| Elite (= Runde 9) | 711 | 670–748 |
+| Runden 0–8 (= Spiegel) | 753 | ~710–790 |
+
+Die gelernten Bots liegen unter den Regel-Bots Soldat und Adaptiv und auf Höhe von Rookie; viele ihrer Duelle enden
+unentschieden (Spiegel gegen Elite: 16 von 20). Spiegel und Elite unterscheiden sich nicht signifikant (Intervalle überlappen).
 
 **Generalisierung** (Notebook 05, `models/generalization.csv`): Spiel auf unbekannten Bedingungen – Kartenstile `open` (ohne innere Wände)
 und `dense` (doppelt so viele Hindernisse) gegen den Soldaten sowie fremde Gegner `camper` und `random`, Seeds ab 20 000.
 
-<!-- GENERALIZATION -->
+Ergebnis (10 Seeds je Szenario, Siegquote / K/D):
+
+| Szenario | Soldat | Spiegel | Elite |
+|---|---|---|---|
+| Standard gegen Soldat | 30 % / 0,90 | 0 % / 0,25 | 0 % / 0,16 |
+| `open` gegen Soldat | 50 % / 1,00 | 0 % / 0,29 | 0 % / 0,11 |
+| `dense` gegen Soldat | 40 % / 0,88 | 30 % / 0,32 | 10 % / 0,16 |
+| gegen `camper` | 50 % / 0,80 | 10 % / 0,04 | 10 % / 0,04 |
+| gegen `random` | 70 % / 2,60 | 10 % / 0,04 | 10 % / 0,03 |
+
+Kein Ausfall auf neuen Karten (Merkmale bleiben gültig, keine Fallbacks), aber die gelernten Bots bleiben auch dort klar
+unter dem Soldaten. Gegen die ungewohnten Skript-Gegner sind sie besonders schwach – sie haben nur menschliches Spiel gesehen.
+Mit 10 Seeds sind die Quoten grob (± bis zu 30 Prozentpunkte).
 
 **Menschen gegen Bots:** Abschuss-Verhältnis (K/D) je Stufe aus den Aufzeichnungen.
 

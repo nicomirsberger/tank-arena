@@ -9,3 +9,5 @@ models/elite_round_*.json
 models/*_backup_*.json
 # IDE-Einstellungen (persönlich, nicht im Repository)
 .idea/
+# Notebook-Läufe ohne OVERWRITE_* (schreiben nie über die Skript-Modelle)
+models/*_notebook*.json

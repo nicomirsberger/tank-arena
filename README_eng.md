@@ -208,7 +208,15 @@ but cost too much accuracy on the other actions.
 
 **Learning curve** (notebook 04, `models/learning_curve.csv`): macro F1 for a growing share of the training matches.
 
-<!-- LEARNING_CURVE -->
+| Share of training matches | Matches (avg) | Macro-F1 (CV) | Accuracy |
+|---|---|---|---|
+| 25 % | 2.6 | 0.307 ± 0.039 | 0.594 |
+| 50 % | 4.6 | 0.345 ± 0.020 | 0.622 |
+| 75 % | 7.0 | 0.361 ± 0.024 | 0.634 |
+| 100 % | 9.0 | 0.374 ± 0.032 | 0.632 |
+
+The curve is still rising at the end and has not flattened: **more human matches would keep improving the Mirror.**
+That is the most effective next step; more bot data does not help (ablation).
 
 **Elite = weighted imitation learning from self-play.** It starts from the Mirror, then in each round:
 
@@ -254,17 +262,54 @@ In the bench the tuned Mirror wins 24 % of duels against the Soldier (previously
 
 **Elite:** tournament of all levels against each other, win rates with 95 % confidence interval (Wilson), progress per training round (`models/elite_history.csv`).
 
-<!-- ELITE -->
+Progress of the latest training run (`models/elite_history.csv`, 80 bench matches each):
+
+| Round | vs Soldier | vs Mirror | K/D | Shots/match | Distance/match | Gate |
+|---|---|---|---|---|---|---|
+| 0 (start = Mirror) | 24 % | 44 % | 0.21 | 37 | 4517 px | – |
+| 1–8 | 4–15 % | 35–46 % | 0.08–0.15 | 30–42 | 4790–5400 px | rejected |
+| 9 | 18 % | 51 % | 0.20 | 41 | 4901 px | **accepted** |
+| 10 | 13 % | 39 % | 0.11 | 35 | 4955 px | rejected |
+
+**Check against phase 1 (Elite):** the goal "Elite beats the Mirror" is **not met**. Round 9 only just passed the gate
+(score 34.4 % vs 33.8 %), and in the independent tournament (below) Elite even ranks below the Mirror, so the acceptance was
+noise from the 80 bench matches. Causes: the tuned Mirror is a much stronger starting point than before, and kill-weighted
+self-play moves carry little signal (K/D below 0.25). Next steps: a stricter gate (more bench matches or a minimum margin),
+more self-play per round, a longer reward horizon.
 
 **Elo** (`models/elo.csv`): Bradley-Terry model over Rookie, Soldier, Adaptive, Mirror, Elite and all `elite_round_*`;
 Soldier = 1000, one virtual draw against the Soldier stabilises the estimate, 95 % intervals by bootstrap.
 
-<!-- ELO -->
+Result (`python ml/scripts/evaluate.py --seeds 10`, 20 duels of 60 s per pair):
+
+| Level | Elo | 95 % interval |
+|---|---|---|
+| Adaptive | 1015 | 964–1068 |
+| Soldier | 1000 | (anchor) |
+| Rookie | 784 | 726–828 |
+| Mirror | 753 | 711–788 |
+| Elite (= round 9) | 711 | 670–748 |
+| Rounds 0–8 (= Mirror) | 753 | ~710–790 |
+
+The learned bots rank below the rule bots Soldier and Adaptive and level with Rookie; many of their duels end in a draw
+(Mirror vs Elite: 16 of 20). Mirror and Elite do not differ significantly (the intervals overlap).
 
 **Generalisation** (notebook 05, `models/generalization.csv`): play under unseen conditions – map styles `open` (no inner walls)
 and `dense` (twice as many obstacles) against the Soldier, plus unknown opponents `camper` and `random`, seeds from 20 000.
 
-<!-- GENERALIZATION -->
+Result (10 seeds per scenario, win rate / K/D):
+
+| Scenario | Soldier | Mirror | Elite |
+|---|---|---|---|
+| standard vs Soldier | 30 % / 0.90 | 0 % / 0.25 | 0 % / 0.16 |
+| `open` vs Soldier | 50 % / 1.00 | 0 % / 0.29 | 0 % / 0.11 |
+| `dense` vs Soldier | 40 % / 0.88 | 30 % / 0.32 | 10 % / 0.16 |
+| vs `camper` | 50 % / 0.80 | 10 % / 0.04 | 10 % / 0.04 |
+| vs `random` | 70 % / 2.60 | 10 % / 0.04 | 10 % / 0.03 |
+
+No breakdown on new maps (features stay valid, no fallbacks), but the learned bots stay clearly below the Soldier there too.
+They are especially weak against the unfamiliar scripted opponents, having only seen human play.
+With 10 seeds the rates are rough (± up to 30 percentage points).
 
 **Humans vs. bots:** kill/death ratio (K/D) per level from the recordings.
 
