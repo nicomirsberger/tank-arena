@@ -7,7 +7,8 @@ from sklearn.metrics import confusion_matrix
 from sklearn.neural_network import MLPClassifier
 import warnings
 
-from .config import ACTION_COUNT
+from .config import ACTION_COUNT, MLP_PARAMS, SEED
+from .prepare import class_weights
 
 
 def baseline_majority(y_train, y_test):
@@ -16,16 +17,38 @@ def baseline_majority(y_train, y_test):
     return float(np.mean(np.asarray(y_test) == vals[np.argmax(counts)]))
 
 
-# L2-Regularisierung: Ohne sie lernt das Netz die Trainingspartien auswendig und rät auf neuen Partien
-# schlechter als „immer vor“. Kreuzvalidierung über die eigenen Partien (je eine Partie zurückgehalten):
-# alpha 0.0001 -> 25 %, 1 -> 31 %, 3 -> 35 % Genauigkeit (Basislinie 32 %).
-DEFAULT_ALPHA = 3.0
+DEFAULT_ALPHA = MLP_PARAMS['alpha']
 
 
-def train_mlp(ds, hidden=(64, 64), max_iter=200, seed=0, alpha=DEFAULT_ALPHA):
-    """Trainiert den MLP; Gewichte per sample_weight, sonst per gewichtetem Resampling (mit Seed)."""
-    clf = MLPClassifier(hidden_layer_sizes=hidden, max_iter=max_iter, random_state=seed, alpha=alpha)
-    X, y, w = ds.X_train, ds.y_train, ds.w_train
+def merged_params(params=None, **overrides):
+    """MLP_PARAMS, schlüsselweise überschrieben von `params` und dann von nicht-None-`overrides`."""
+    unknown = set(params or {}) - set(MLP_PARAMS)
+    if unknown:
+        raise ValueError(f'Unbekannte Hyperparameter: {sorted(unknown)}. Erlaubt: {sorted(MLP_PARAMS)}')
+    out = {**MLP_PARAMS, **(params or {})}
+    out.update({k: v for k, v in overrides.items() if v is not None})
+    out['hidden'] = tuple(int(h) for h in out['hidden'])
+    return out
+
+
+def sample_weights(y, w, class_weight_power=0.0):
+    """Zeilengewichte × (n / (k * n_c))^p (Klassengewichte aus ``prepare.class_weights``); p = 0 lässt `w` unverändert."""
+    w = np.asarray(w, dtype=float)
+    if not class_weight_power:
+        return w
+    cw = class_weights(y)
+    return w * np.array([cw[int(a)] for a in np.asarray(y)]) ** float(class_weight_power)
+
+
+def train_mlp(ds, params=None, seed=SEED, hidden=None, max_iter=None, alpha=None):
+    """Trainiert den MLP mit den Hyperparametern aus ``config.MLP_PARAMS`` (überschreibbar per `params` oder den
+    einzelnen Schlüsselwörtern). Gewichte per sample_weight, sonst per gewichtetem Resampling (mit Seed).
+    Die verwendeten Werte stehen danach in ``clf.hyperparams_`` (export_mlp schreibt sie ins Modell)."""
+    hp = merged_params(params, hidden=hidden, max_iter=max_iter, alpha=alpha)
+    clf = MLPClassifier(hidden_layer_sizes=hp['hidden'], max_iter=hp['max_iter'], random_state=seed,
+                        alpha=hp['alpha'], learning_rate_init=hp['learning_rate_init'])
+    X, y = ds.X_train, ds.y_train
+    w = sample_weights(y, ds.w_train, hp['class_weight_power'])
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', ConvergenceWarning)
         if 'sample_weight' in inspect.signature(clf.fit).parameters:
@@ -34,6 +57,7 @@ def train_mlp(ds, hidden=(64, 64), max_iter=200, seed=0, alpha=DEFAULT_ALPHA):
             rng = np.random.default_rng(seed)
             idx = rng.choice(len(y), size=len(y), replace=True, p=w / w.sum())
             clf.fit(X[idx], y[idx])
+    clf.hyperparams_ = {**hp, 'seed': int(seed)}
     return clf
 
 

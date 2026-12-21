@@ -61,3 +61,39 @@ def test_exported_model_runs_in_headless_runner(trained, tmp_path):
     res = subprocess.run(RUNNER_CMD, input=inp, capture_output=True, text=True, timeout=120)
     first = json.loads(res.stdout.strip().splitlines()[0])
     assert first['ok'] is True, first
+
+
+def test_export_writes_hyperparams(trained, tmp_path):
+    ds, _ = trained
+    clf = train_mlp(ds, params={'hidden': (8,)}, max_iter=5)
+    export_mlp(clf, ds.features, ds.mean, ds.std, tmp_path / 'h.json', {'name': 't'})
+    hp = load_exported(tmp_path / 'h.json')['meta']['hyperparams']
+    assert hp['hidden'] == [8] and hp['alpha'] == 3.0 and hp['max_iter'] == 5
+    assert hp['class_weight_power'] == 0.0 and hp['seed'] == 0
+
+
+def test_export_explicit_hyperparams_win(trained, tmp_path):
+    ds, clf = trained
+    export_mlp(clf, ds.features, ds.mean, ds.std, tmp_path / 'h.json', hyperparams={'hidden': (3,), 'x': 1})
+    assert load_exported(tmp_path / 'h.json')['meta']['hyperparams'] == {'hidden': [3], 'x': 1}
+
+
+def test_central_params_and_class_weight_power(trained):
+    from tankml import config
+    from tankml import selfplay as sp
+    assert config.MLP_PARAMS == {'hidden': (64, 64), 'alpha': 3.0, 'learning_rate_init': 0.001,
+                                 'max_iter': 200, 'class_weight_power': 0.0}
+    assert config.SEED == 0
+    assert sp.HALF_LIFE == config.SELFPLAY_PARAMS['half_life'] and sp.ROUNDS == config.SELFPLAY_PARAMS['rounds']
+    assert set(config.SELFPLAY_PARAMS) == {'half_life', 'window', 'beta', 'w_max', 'self_share', 'keep_rounds',
+                                           'rounds', 'matches', 'seconds', 'bench', 'move_min_share'}
+    ds, _ = trained
+    from tankml.model import sample_weights
+    from tankml.prepare import class_weights
+    w0 = sample_weights(ds.y_train, ds.w_train, 0.0)
+    assert np.allclose(w0, ds.w_train)
+    cw = class_weights(ds.y_train)
+    w1 = sample_weights(ds.y_train, ds.w_train, 1.0)
+    assert np.allclose(w1, ds.w_train * np.array([cw[a] for a in ds.y_train]))
+    w5 = sample_weights(ds.y_train, ds.w_train, 0.5)
+    assert np.allclose(w5, ds.w_train * np.array([cw[a] for a in ds.y_train]) ** 0.5)

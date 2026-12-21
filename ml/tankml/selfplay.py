@@ -13,24 +13,26 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .config import SELFPLAY_PARAMS
 from .export import export_mlp, load_exported
 from .io import load_recording
 from .model import train_mlp
 from .prepare import build_dataset, clean
 
-HALF_LIFE = 1.0     # s: nach dieser Zeit zählt ein Ereignis nur noch halb
-WINDOW = 3.0        # s: spätere Ereignisse zählen gar nicht
-BETA = 0.5          # Temperatur der Gewichte (kleiner = stärkere Unterschiede)
-W_MAX = 20.0        # höchstes Gewicht eines Zuges
-SELF_SHARE = 0.5    # Anteil der Selbstspiel-Züge am gesamten Trainingsgewicht
-KEEP_ROUNDS = 3     # Selbstspiel-Daten der letzten Runden bleiben im Training
-ROUNDS = 10
-MATCHES = 200
-SECONDS = 60
-BENCH = 40
+# Werte aus config.SELFPLAY_PARAMS (zentral, landen als meta.hyperparams im Elite-Modell)
+HALF_LIFE = SELFPLAY_PARAMS['half_life']        # s: nach dieser Zeit zählt ein Ereignis nur noch halb
+WINDOW = SELFPLAY_PARAMS['window']              # s: spätere Ereignisse zählen gar nicht
+BETA = SELFPLAY_PARAMS['beta']                  # Temperatur der Gewichte (kleiner = stärkere Unterschiede)
+W_MAX = SELFPLAY_PARAMS['w_max']                # höchstes Gewicht eines Zuges
+SELF_SHARE = SELFPLAY_PARAMS['self_share']      # Anteil der Selbstspiel-Züge am gesamten Trainingsgewicht
+KEEP_ROUNDS = SELFPLAY_PARAMS['keep_rounds']    # Selbstspiel-Daten der letzten Runden bleiben im Training
+ROUNDS = SELFPLAY_PARAMS['rounds']
+MATCHES = SELFPLAY_PARAMS['matches']
+SECONDS = SELFPLAY_PARAMS['seconds']
+BENCH = SELFPLAY_PARAMS['bench']
 BENCH_SEED0 = 10_000   # feste Testpartien: Seeds BENCH_SEED0 .. BENCH_SEED0 + games - 1
 SHOTS_BAND = (0.5, 3.0)   # erlaubte Schüsse je Partie relativ zum Besitzer
-MOVE_MIN_SHARE = 0.5      # ein Kandidat muss mindestens halb so viel fahren wie der Mirror (kein Stehen + Schießen)
+MOVE_MIN_SHARE = SELFPLAY_PARAMS['move_min_share']   # ein Kandidat muss mindestens halb so viel fahren wie der Mirror (kein Stehen + Schießen)
 SELFPLAY_SEED0 = 1_000_000   # Selbstspiel-Seeds liegen weit über den Testpartien (nie dieselben Partien)
 NO_DATA_NOTE = 'keine verwertbaren Selbstspiel-Daten'
 TOO_LITTLE_DRIVING_NOTE = 'fährt zu wenig'
@@ -178,7 +180,7 @@ def _row(round_no, stats, accepted):
 
 def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matches=MATCHES, seconds=SECONDS,
             bench=BENCH, self_share=SELF_SHARE, keep_rounds=KEEP_ROUNDS, seed=0, work_dir=None, on_round=None,
-            hidden=(64, 64), max_iter=200, half_life=HALF_LIFE, window=WINDOW, beta=BETA, w_max=W_MAX):
+            hidden=None, max_iter=None, half_life=HALF_LIFE, window=WINDOW, beta=BETA, w_max=W_MAX):
     """Runden-Schleife -> (bestes übernommenes Modell, Verlauf). Zeile 0 = Startmodell (Mirror) auf den Testpartien.
 
     `on_round(runde, bestes_modell, zeile)` wird nach jeder Zeile aufgerufen (auch Runde 0). Der Mirror-Gegner in
@@ -203,7 +205,11 @@ def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matche
                                    weighted_share=self_share, seed=0)
                 clf = train_mlp(ds, hidden=hidden, max_iter=max_iter, seed=seed + r)
                 path = out_dir / f'candidate_{r}.json'
-                export_mlp(clf, ds.features, ds.mean, ds.std, path)
+                hp = {**clf.hyperparams_, 'selfplay': {
+                    'half_life': half_life, 'window': window, 'beta': beta, 'w_max': w_max, 'self_share': self_share,
+                    'keep_rounds': keep_rounds, 'rounds': rounds, 'matches': matches, 'seconds': seconds,
+                    'bench': bench, 'move_min_share': MOVE_MIN_SHARE}}
+                export_mlp(clf, ds.features, ds.mean, ds.std, path, hyperparams=hp)
                 cand = load_exported(path)
                 stats = benchmark(cand, start_model, sim, bench, seconds)
                 ok = accept(stats, cur_stats, owner_spm, seconds, min_dist)
