@@ -37,8 +37,10 @@ SEED = 0   # Zufallsstartwert für Netz-Initialisierung, Aufteilung und Selbstsp
 # Partien schlechter als „immer vor“ (Kreuzvalidierung über die eigenen Partien: alpha 0.0001 -> 25 %, 1 -> 31 %,
 # 3 -> 35 % Genauigkeit bei 32 % Basislinie). class_weight_power p: jede Zeile bekommt zusätzlich das Gewicht
 # (n / (k * n_c))^p – 0 = keine Klassengewichte, 1 = voll balanciert (seltene Aktionen wie Feuern zählen mehr).
+# Werte aus der Hyperparameter-Suche (train_mirror.py --tune, 36 Kombinationen, 5-fache CV ohne die Testpartien):
+# beste Kombination alpha 3, (64, 64), p 0,5 mit CV-Macro-F1 0,374; mit p 0 höchstens 0,331 (models/mirror_tuning.csv).
 MLP_PARAMS = {'hidden': (64, 64), 'alpha': 3.0, 'learning_rate_init': 0.001, 'max_iter': 200,
-              'class_weight_power': 0.0}
+              'class_weight_power': 0.5}
 
 # Elite-Selbstspiel (tankml.selfplay; dort mit Erklärung je Wert als Modulkonstanten verfügbar).
 SELFPLAY_PARAMS = {'half_life': 1.0, 'window': 3.0, 'beta': 0.5, 'w_max': 20.0, 'self_share': 0.5,
