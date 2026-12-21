@@ -1,5 +1,9 @@
 # Tank Arena
 
+**Deutsch** · [English](README_eng.md)
+
+[![CI](https://github.com/nicomirsberger/tank-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/nicomirsberger/tank-arena/actions/workflows/ci.yml)
+
 Ein Multiplayer-Panzerspiel für den Browser (2–8 Spieler im selben WLAN) mit Computergegnern,
 die aus menschlichem Spiel **gelernt** haben. Ein Mac startet den Server, alle anderen öffnen die angezeigte
 Adresse in Safari oder Chrome. Gesteuert wird nur mit der Tastatur.
@@ -18,6 +22,8 @@ Selbstspiel weiter (Bot **Elite**). Die fertigen Gewichte laufen direkt im Spiel
 
 > Beim ersten Mal blockiert macOS die Datei eventuell: **Systemeinstellungen → Datenschutz & Sicherheit →
 > Dennoch öffnen**. Fragt macOS, ob „node“ eingehende Verbindungen annehmen darf: **Erlauben**.
+
+**Windows:** Node.js (≥ 18) installieren, dann **`Tank Arena starten.bat`** doppelklicken.
 
 **Per Terminal** (Node.js ≥ 18):
 
@@ -57,7 +63,18 @@ Die Adresse für Mitspieler steht auch oben rechts in der Lobby (**Kopieren**). 
 
 Alle Bots sehen nur, was ein Mensch auch sehen könnte, und steuern über dieselben fünf Tasten.
 Spiegel und Elite sind in der Lobby erst wählbar, wenn `models/mirror.json` bzw. `models/elite.json` existieren.
-Mit **B** zeigt das Spiel über jedem Bot die gedrückten Tasten, die Sicherheit des Netzes und seine Strategie.
+Mit **B** zeigt das Spiel über jedem Bot die gedrückten Tasten, die Sicherheit des Netzes und seine Strategie,
+bei Modell-Bots (Spiegel, Elite) zusätzlich die **drei wichtigsten Einflussfaktoren** der aktuellen Entscheidung
+(Gradient × Eingabe, nach Gruppen zusammengefasst: Gegner in Schusslinie, Wandabstand, Kugel in der Nähe, …; Minen sind kein Merkmal).
+
+### Replays und Zuschauermodus
+
+- **Replays:** <http://localhost:3000/replay> (Link in der Lobby) spielt Partien aus `data/recordings/` und `data/replays/` ab –
+  Play/Pause, Tempo 0,5–4×, Zeitleiste. Vergleichs-Replays zweier Bots erzeugt
+  `python ml/scripts/record_showcase.py --a models/elite_round_1.json --b elite` (`--a`/`--b`: Stufe `rookie`, `soldier`,
+  `adaptive`, `mirror`, `elite` oder Pfad zu einem Modell-JSON; Ausgabe in `data/replays/`).
+  > Hinweis: Aufnahmen enthalten Spielernamen und sind für alle im WLAN über `/api/recordings` abrufbar.
+- **Zuschauermodus:** Lobby-Schalter **„Nur zuschauen“** – die Bots spielen ohne Menschen gegeneinander (nicht im Überlebensmodus).
 
 ---
 
@@ -91,6 +108,10 @@ Erfolgskriterien, festgelegt **vor** dem Training:
 Es sind Ziele, keine Stellschrauben: Wird eines verfehlt, wird das berichtet, nicht die Auswertung angepasst.
 Zum Vergleich: 18 Aktionen, Raten ergäbe ca. 5 %; die eigentliche Messlatte ist die Basislinie „immer die häufigste Aktion“ (ca. 30 %, meist „vor“).
 
+Zusätzlich zur Genauigkeit wird der **Macro-F1** berichtet (Mittel der F1-Werte über die Aktionen). Grund: Die Klassen
+sind stark unbalanciert – „Feuern“ steckt nur in ca. 5 % der Züge. Ein Netz, das nie schießt, erreicht trotzdem hohe
+Genauigkeit; der Macro-F1 und der **F1 für Feuern** decken das auf. Für die Modellauswahl ist darum der Macro-F1 maßgeblich.
+
 ### 2. Data Understanding (`02_data_understanding.ipynb`)
 
 Mit dem Lobby-Schalter **„Spiel aufzeichnen“** (standardmäßig an) wird jede Partie als
@@ -98,6 +119,9 @@ Mit dem Lobby-Schalter **„Spiel aufzeichnen“** (standardmäßig an) wird jed
 10-mal pro Sekunde ein Spielstand und **je Panzer eine Messzeile** mit Merkmalsvektor und gedrückten Tasten,
 dazu Ereignisse (Schuss, Treffer, Abschuss) und das Ergebnis. Das Notebook zeigt Aktionsverteilung,
 Positions-Heatmaps und Unterschiede zwischen Menschen und Bots.
+
+**Datenbestand:** 14 aufgezeichnete Partien von Menschen (Spieler: Nico, Tester, Gast), nach der Bereinigung ca. 13 000 Zeilen.
+Dazu 40 Bot-Partien in `data/bot_recordings/` (Soldat-Übungsdaten, nur für die Ablationsstudie).
 
 > `data/recordings/` sind die Trainingsdaten und lassen sich nicht neu erzeugen: **nicht löschen**. `data/` ist nicht im Git.
 
@@ -128,6 +152,12 @@ Index `turn*6 + move*2 + fire`.
 - **Augmentation durch Spiegeln:** Die Arena ist symmetrisch, also wird jede Trainingspartie links/rechts, oben/unten und um 180° gespiegelt (×4 Daten). Das Spiel berechnet die Merkmale dafür neu, links/rechts-Drehungen werden getauscht. Validierung und Test bleiben echte Partien.
 - **Standardisieren** mit Mittelwert und Standardabweichung des Trainings; beide wandern mit ins Modell.
 
+| Teil | Umfang |
+|---|---|
+| Training | 50 796 Beispiele (inkl. Spiegelungen) |
+| Validierung | 596 Zeilen |
+| Test (final, nie zur Auswahl genutzt) | 3 Partien, 751 Zeilen |
+
 ### 4. Modeling (`04_modeling.ipynb`, `tankml/model.py`, `tankml/selfplay.py`)
 
 **Das Netz** ist ein Mehrschicht-Perzeptron (scikit-learn `MLPClassifier`):
@@ -136,12 +166,47 @@ Index `turn*6 + move*2 + fire`.
 68 Merkmale ─► 64 ReLU ─► 64 ReLU ─► 18 Softmax  (Wahrscheinlichkeit je Aktion)
 ```
 
-Trainiert mit Adam und Kreuzentropie; die **L2-Regularisierung `alpha = 3`** ist entscheidend: Ohne sie lernt das Netz
+Trainiert mit Adam und Kreuzentropie. Alle Hyperparameter stehen zentral in `ml/tankml/config.py`
+(`MLP_PARAMS`, `SELFPLAY_PARAMS`, `SEED`) und werden im Modell unter `meta.hyperparams` mitgespeichert.
+Die **L2-Regularisierung `alpha = 3`** ist entscheidend: Ohne sie lernt das Netz
 die wenigen Partien auswendig und ist auf neuen Partien schlechter als die Basislinie (Kreuzvalidierung: alpha 0,0001 → 25 %, 3 → 35 %).
 Im Spiel wird die Aktion **aus der Softmax-Verteilung gezogen** (Temperatur 1), nicht die wahrscheinlichste genommen –
 sonst würde der Bot nie schießen, denn „Feuer“ ist fast nie die häufigste Aktion.
 
 **Spiegel = Imitationslernen (Behavioral Cloning):** überwachtes Lernen „Zustand → Aktion des Menschen“.
+
+**Klassengewichte:** Jede Zeile bekommt zusätzlich das Gewicht (n / (k · n_c))^p mit `class_weight_power` p (n Zeilen, k Klassen, n_c Zeilen der eigenen Aktion): 0 = keine Gewichte, 1 = voll balanciert, seltene Aktionen wie Feuern zählen mehr.
+Ohne Gewichte (p = 0) sagte das Netz „Feuern“ nie voraus (Genauigkeit ~0,64, aber Macro-F1 ~0,30, F1 Feuern 0).
+
+**Hyperparameter-Suche** (`train_mirror.py --tune --cv`): 36 Kombinationen, 5-fache Kreuzvalidierung **nach Partie**,
+ohne die finalen Testpartien (Ergebnis in `models/mirror_tuning.csv`):
+
+| Hyperparameter | Werte | gewählt |
+|---|---|---|
+| `alpha` | 0,3 · 1 · 3 · 10 | **3** |
+| `hidden` | (32,) · (64, 64) · (128, 64) | **(64, 64)** |
+| `class_weight_power` | 0 · 0,5 · 1 | **0,5** |
+
+Beste Kombination: CV-Macro-F1 **0,374 ± 0,034** (zur Auswahl genutzt, daher leicht optimistisch); ohne Klassengewichte höchstens 0,331.
+
+**Ablationsstudie** (`ml/scripts/ablation.py`, 5-fache CV ohne Testpartien, `models/ablation.csv`) – was bringt welche Zutat?
+
+| Variante | Macro-F1 | Genauigkeit | Bal. Acc. | F1 Feuern |
+|---|---|---|---|---|
+| ohne Augmentation | 0,289 ± 0,023 | 0,644 | 0,285 | 0,000 |
+| + Spiegelung | 0,302 ± 0,025 | 0,645 | 0,295 | 0,000 |
+| + Soldat-Daten 0,1 | 0,272 ± 0,016 | 0,643 | 0,274 | 0,000 |
+| + Soldat-Daten 0,3 | 0,268 ± 0,016 | 0,641 | 0,274 | 0,000 |
+| **+ halbe Klassengewichte (gewählt)** | **0,374 ± 0,034** | 0,632 | 0,378 | 0,164 |
+| + volle Klassengewichte | 0,299 ± 0,019 | 0,491 | 0,428 | 0,236 |
+
+Schluss: Die Spiegelung hilft leicht (innerhalb der Streuung), Soldat-Daten schaden (Bots spielen anders als Menschen) und
+werden darum nicht verwendet. Halbe Klassengewichte sind der beste Kompromiss: Volle Gewichte treffen „Feuern“ öfter,
+kosten aber zu viel Genauigkeit bei den übrigen Aktionen.
+
+**Lernkurve** (Notebook 04, `models/learning_curve.csv`): Macro-F1 bei wachsendem Anteil der Trainingspartien.
+
+<!-- LEARNING_CURVE -->
 
 **Elite = gewichtetes Imitationslernen aus Selbstspiel.** Start ist der Spiegel, dann in jeder Runde:
 
@@ -150,22 +215,68 @@ sonst würde der Bot nie schießen, denn „Feuer“ ist fast nie die häufigste
    (Abschuss s = +1, eigener Tod s = −1).
 3. **Gewichten:** `w = clip(exp((G − Ḡ) / 0,5), 0, 20)` – Züge vor einem Abschuss zählen mehr, Züge vor dem Tod weniger.
 4. **Neu trainieren:** menschliche Züge (Gewicht 1) + die gewichteten Selbstspiel-Züge der letzten 3 Runden (50 % des Gesamtgewichts).
-   Die Menschendaten verhindern, dass sich der Bot zu weit von sinnvollem Spiel entfernt.
+   Die Menschendaten verhindern, dass sich der Bot zu weit von sinnvollem Spiel entfernt. Die Kandidaten werden **ohne Klassengewichte**
+   trainiert: Mit Gewichten schossen sie ca. 60-mal je Partie – mehr als das erlaubte Band (s. u.) von höchstens ca. 42 Schüssen je
+   60-s-Partie (3 × menschliche ≈ 14/min) – und wurden alle verworfen.
 5. **Prüfen (Gate):** 40 feste Testpartien gegen Soldat und Spiegel (immer dieselben Seeds, nie im Training). Übernommen wird nur,
    wenn der Kandidat **mindestens so gut** ist wie der bisherige Elite, **0,5- bis 3-mal so oft schießt** wie Menschen
    und **mindestens halb so weit fährt** wie der Spiegel. Die letzte Regel verhindert die Sackgasse „stehen bleiben und
    dauerfeuern“, in die eine frühere Version (Evolution der Gewichte) geraten war.
 
-### 5. Evaluation (`05_evaluation.ipynb`, `tankml/evaluate.py`)
+### 5. Evaluation (`05_evaluation.ipynb`, `tankml/evaluate.py`, `tankml/metrics.py`, `tankml/elo.py`)
 
-- **Spiegel:** Genauigkeit und Top-3-Genauigkeit auf den Testpartien, Konfusionsmatrix der 18 Aktionen, Vergleich mit der Basislinie.
-- **Elite:** Turnier aller Stufen gegeneinander, Siegquoten mit 95-%-Konfidenzintervall (Wilson), Verlauf je Trainingsrunde (`models/elite_history.csv`).
-- **Menschen gegen Bots:** Abschuss-Verhältnis (K/D) je Stufe aus den Aufzeichnungen.
-- Abgleich mit den Kriterien aus Phase 1 – ehrlich, auch wenn sie verfehlt werden.
+**Spiegel auf 3 unbekannten Testpartien** (`models/mirror_metrics.json`) und zum Vergleich die Kreuzvalidierung:
 
-Aktueller Stand (10 Partien von Menschen): Spiegel **64 %** Testgenauigkeit (Basislinie 31 %, Top-3 93 %) – Ziel erreicht.
-Der Elite fährt und spielt menschenähnlich, ist aber nur knapp stärker als der Spiegel und verliert noch klar gegen den
-Soldaten – Ziel nicht erreicht. Hauptgrund ist die kleine Datenmenge; mehr Partien und erneutes Training sind der nächste Schritt.
+| Kennzahl | Test (3 Partien) | CV (5 Folds, zur Auswahl genutzt) |
+|---|---|---|
+| Genauigkeit | 0,585 | 0,632 ± 0,015 |
+| Balanced Accuracy | 0,457 | 0,378 ± 0,030 |
+| **Macro-F1** | **0,403** | 0,374 ± 0,034 |
+| Weighted-F1 | 0,592 | – |
+| F1 Drehen | 0,740 | – |
+| F1 Fahren | 0,867 | – |
+| F1 Feuern | 0,352 | 0,164 ± 0,035 |
+| Top-3-Genauigkeit | 0,872 | 0,915 ± 0,009 |
+| Log-Loss | 1,254 | – |
+| Basislinie (immer „vor“) | 0,292 | – |
+
+Macro-F1 nach scikit-learn-Standard: Mittel über die Aktionen, die im Test vorkommen oder vorhergesagt werden; die Tabelle je
+Aktion und die Konfusionsmatrix laufen über alle 18 Aktionen (`labels=range(18)`, `zero_division=0`).
+F1 Drehen/Fahren/Feuern bewerten die drei Teilentscheidungen einzeln.
+
+**Abgleich mit Phase 1 (Spiegel):** Das Kriterium „≥ 60 % Genauigkeit“ ist mit **0,585 knapp verfehlt**. Das ist eine bewusste
+Abwägung: Das frühere Modell ohne Klassengewichte erreichte ~0,64 Genauigkeit, sagte aber nie „Feuern“ voraus (F1 Feuern 0,
+Macro-F1 ~0,30) und schoss im Spiel nur, weil aus der Verteilung gezogen wird. Mit halben Klassengewichten sinkt die Genauigkeit
+etwas, dafür steigen Macro-F1 (0,403) und F1 Feuern (0,352) deutlich, und der Bot liegt weit über der Basislinie (0,292).
+Im Bench gewinnt der getunte Spiegel 24 % der Duelle gegen den Soldaten (vorher 6 %). Genauigkeit allein täuscht bei unbalancierten Klassen.
+
+**Elite:** Turnier aller Stufen gegeneinander, Siegquoten mit 95-%-Konfidenzintervall (Wilson), Verlauf je Trainingsrunde (`models/elite_history.csv`).
+
+<!-- ELITE -->
+
+**ELO** (`models/elo.csv`): Bradley-Terry-Modell über Rookie, Soldat, Adaptiv, Spiegel, Elite und alle `elite_round_*`;
+Soldat = 1000, ein virtuelles Unentschieden gegen den Soldaten stabilisiert die Schätzung, 95-%-Intervalle per Bootstrap.
+
+<!-- ELO -->
+
+**Generalisierung** (Notebook 05, `models/generalization.csv`): Spiel auf unbekannten Bedingungen – Kartenstile `open` (ohne innere Wände)
+und `dense` (doppelt so viele Hindernisse) gegen den Soldaten sowie fremde Gegner `camper` und `random`, Seeds ab 20 000.
+
+<!-- GENERALIZATION -->
+
+**Menschen gegen Bots:** Abschuss-Verhältnis (K/D) je Stufe aus den Aufzeichnungen.
+
+**Inferenzzeit** (`npm run bench`, 3000 Entscheidungen, `models/inference.json`) – je Entscheidung inkl. Sicht und Merkmalen:
+
+| Bot | Mittel | p99 |
+|---|---|---|
+| Regeln | 19 µs | 85 µs |
+| Spiegel | 16 µs | 62 µs |
+| Elite | 15 µs | 61 µs |
+| Adaptiv (auf Soldat-Stufe) | 18 µs | 74 µs |
+| nur Merkmale | 10 µs | – |
+
+Budget: eine Entscheidung alle 6 Ticks = 100 ms (ein Tick 16,7 ms) – die Bots brauchen weniger als 0,1 % davon.
 
 ### 6. Deployment (`06_deployment.ipynb`, `tankml/export.py`)
 
@@ -177,34 +288,53 @@ neu geladen, ein Neustart ist nicht nötig. `evaluate.py` schreibt `models/progr
 
 ### Selbst trainieren
 
-Einmalig (Python ≥ 3.10):
+Einmalig (Python ≥ 3.10; lokal getestet mit 3.11, CI mit 3.12):
 
 ```bash
-python3 -m venv ml/.venv
-source ml/.venv/bin/activate
-pip install -r ml/requirements.txt
+npm run ml:setup                 # legt ml/.venv an und installiert ml/requirements.txt (macOS, Linux, Windows)
+source ml/.venv/bin/activate     # Windows: ml\.venv\Scripts\activate
 ```
+
+`ml/requirements.txt` ist exakt gepinnt; `ml/requirements-lock.txt` ist das vollständige `pip freeze` (macOS, nur als Referenz).
 
 Dann im aktivierten venv im Projektordner (mindestens 3 aufgezeichnete Partien, besser deutlich mehr):
 
 ```bash
-python ml/scripts/train_mirror.py      # Spiegel  -> models/mirror.json  (ca. 10 s)
-python ml/scripts/train_elite.py       # Elite    -> models/elite.json   (10 Runden, je 2–3 Min.)
-python ml/scripts/evaluate.py          # Turnier  -> models/progress.json
+python ml/scripts/train_mirror.py --tune --cv   # Spiegel   -> models/mirror.json, mirror_metrics.json, mirror_tuning.csv
+python ml/scripts/ablation.py                   # Ablation  -> models/ablation.csv
+python ml/scripts/train_elite.py                # Elite     -> models/elite.json   (10 Runden, je 2–3 Min.)
+python ml/scripts/evaluate.py                   # Turnier + ELO -> models/progress.json, elo.csv
+npm run bench                                   # Inferenzzeit -> models/inference.json
 ```
+
+Lernkurve (`learning_curve.csv`) und Generalisierung (`generalization.csv`) berechnen die Notebooks 04 und 05; liegen die Dateien schon vor, werden sie nur gelesen (`RECOMPUTE` rechnet neu).
+
+Ohne `--tune` trainiert `train_mirror.py` direkt mit den Werten aus `config.MLP_PARAMS` (ca. 10 s).
+Soldat-Übungsdaten für die Ablation: `python ml/scripts/generate_bot_data.py --matches 40 --out data/bot_recordings`.
 
 | Schalter | Wirkung |
 |---|---|
 | `--owner "Name"` | nur Partien dieses Spielers (Standard: alle Menschen; bei `evaluate.py` der Name für K/D) |
 | `--no-mirror` | ohne Spiegel-Augmentation |
 | `--with-bots` | (Spiegel) Soldat-Zeilen mit kleinem Gewicht beimischen |
+| `--tune`, `--grid-small`, `--cv`, `--k` | (Spiegel) Hyperparameter-Suche (36 bzw. 8 Kombinationen), Kreuzvalidierung nach Partie, Anzahl Folds |
+| `--variants`, `--bot-data` | (Ablation) nur bestimmte Varianten, z. B. `none,mirror`; Ordner mit Soldat-Daten |
 | `--rounds`, `--matches`, `--bench`, `--workers` | (Elite) Runden, Partien je Runde, Testpartien, parallele Prozesse; zum Ausprobieren `--rounds 2 --matches 20 --bench 10` |
 
 Eine vorhandene `elite.json` wird vorher als `elite_backup_<Zeit>.json` gesichert; Strg+C speichert das beste bisher übernommene Modell.
 
-**Notebooks:** `jupyter lab ml/notebooks`. Sie verwenden die Partien des Spielers `OWNER_NAME` aus `ml/tankml/config.py`
-(oder Umgebungsvariable `TANKML_OWNER`). Ohne Aufzeichnungen laufen sie im **Demo-Modus** mit Bot-Daten und schreiben
-nichts nach `data/` oder `models/`. Notebook 04 überschreibt `models/elite.json` nicht (`OVERWRITE_ELITE = False`).
+**Notebooks:** `jupyter lab ml/notebooks`. Sie **lesen vorhandene Ergebnisse** aus `models/` (`mirror_tuning.csv`, `ablation.csv`,
+`learning_curve.csv`, `elo.csv`, `generalization.csv`, `inference.json`), statt alles neu zu rechnen. Parameter:
+
+| Parameter | Wirkung |
+|---|---|
+| `RECOMPUTE` / `TANKML_RECOMPUTE=1` | neu berechnen (ein voller Lauf kann über 30 Min. dauern) |
+| `QUICK` / `TANKML_QUICK=1` | winziger Probelauf |
+| `ALL_HUMANS` (Standard `True`) | Notebook 04 lernt wie `train_mirror.py` aus allen Menschen-Partien; `False`: nur `OWNER_NAME` |
+| `OVERWRITE_MIRROR`, `OVERWRITE_ELITE` (Standard `False`) | vorhandene Modelle nicht überschreiben, sondern `*_notebook.json` schreiben |
+
+`OWNER_NAME` steht in `ml/tankml/config.py` (oder Umgebungsvariable `TANKML_OWNER`). Ohne Aufzeichnungen laufen die Notebooks
+im **Demo-Modus** mit Bot-Daten und schreiben nichts nach `data/` oder `models/`.
 Neu erzeugen: `python ml/notebooks/_build.py`. Übungsdaten ohne Menschen: `python ml/scripts/generate_bot_data.py --matches 20 --out <Ordner>`.
 
 ---
@@ -216,14 +346,17 @@ server/        Node-Server: autoritative Simulation (60 Ticks/s), Lobby, Aufzeic
   bots/        fairer Blick (view), Merkmale (features), Policies: rules, mlp, adaptive
   headless/    runner.js – Simulation ohne Netzwerk für Python
   recording/   Recorder – schreibt Partien als JSONL
-client/        Browser: Lobby, Canvas-Darstellung, Bot-Gehirn, Fortschrittsseite
+  bench/       inference.js – Messung der Inferenzzeit (npm run bench)
+client/        Browser: Lobby, Canvas-Darstellung, Bot-Gehirn, Fortschrittsseite, Replay-Player
 ml/
-  tankml/      io, explore, prepare, augment, model, selfplay, sim, evaluate, export
-  scripts/     train_mirror, train_elite, evaluate, generate_bot_data
+  tankml/      io, explore, prepare, augment, model, cv, metrics, selfplay, sim, evaluate, elo, export, config
+  scripts/     train_mirror, train_elite, evaluate, ablation, record_showcase, generate_bot_data
   notebooks/   01–06 nach CRISP-DM
   tests/       pytest
-models/        mirror.json, elite.json, Verlauf, progress.json
-data/          recordings/ (Trainingsdaten, nicht im Git)
+models/        mirror.json, elite.json, Kennzahlen (mirror_metrics, ablation, …), Verlauf, progress.json
+data/          recordings/ (Trainingsdaten), replays/, bot_recordings/ – nicht im Git
+scripts/       setup-ml.js (npm run ml:setup)
+.github/       workflows/ci.yml – CI mit Node- und Python-Job
 test/          Integrations- und Unit-Tests (node:test)
 ```
 
@@ -235,7 +368,10 @@ der Client interpoliert ca. 70 ms in der Vergangenheit. Alle Spielwerte stehen i
 ```bash
 npm test          # Spiel: Integrationstest mit simulierten Spielern + Unit-Tests
 npm run ml:test   # Python-Teil (braucht ml/.venv)
+npm run bench     # Inferenzzeit der Bots
 ```
+
+Die CI (`.github/workflows/ci.yml`) führt bei jedem Push und Pull Request `npm test` (Node-Job) und `pytest` (Python-Job) aus.
 
 ## Problemlösung
 
