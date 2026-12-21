@@ -85,15 +85,15 @@ function stateFor(game, viewerId) {
     msg.sv = { wave: game.sv.wave, lives: game.sv.lives, nextIn: game.sv.breakUntil === null ? 0 : r1(Math.max(0, game.sv.breakUntil - t)) };
   }
   if (game.brainEnabled) {
-    // Bot-Gehirn: [Bot-Id, Aktion, Sicherheit (-1 = keine Wahrscheinlichkeiten), Bezeichnung]
+    // Bot-Gehirn: [Bot-Id, Aktion, Sicherheit (-1 = keine Wahrscheinlichkeiten), Bezeichnung, Top-3-Einflussgruppen [[Gruppe, Anteil]] ([] ohne Modell)]
     // Nur Bots, die der Betrachter auch sieht (getarnte Gegner fehlen wie in `p`)
     const visible = new Set(p.map((e) => e[0]));
     msg.br = [];
     for (const c of game.controllers) {
       if (!c.last || !visible.has(c.tankId)) continue;
-      const { action, probs, label } = c.last;
+      const { action, probs, label, explain } = c.last;
       const conf = probs && probs[action] !== undefined ? Math.round(probs[action] * 100) / 100 : -1;
-      msg.br.push([c.tankId, action, conf, label]);
+      msg.br.push([c.tankId, action, conf, label, explain || []]);
     }
   }
   return msg;

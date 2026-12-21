@@ -28,7 +28,7 @@ function createAdaptivePolicy({ build, available, getStats }) {
     name: 'adaptive',
     needsStats: true,   // BotController registriert dafür den Kill-Listener
     get level() { return ladder[pos]; },
-    decide(view, features, rng) {
+    decide(view, features, rng, opts) {
       if (view.t >= nextCheck) {
         nextCheck = (Math.floor(view.t / CHECK_EVERY) + 1) * CHECK_EVERY;
         const s = getStats ? getStats() : null;
@@ -39,7 +39,7 @@ function createAdaptivePolicy({ build, available, getStats }) {
         }
       }
       const { level, policy } = current();
-      const out = policy.decide(view, features, rng);
+      const out = policy.decide(view, features, rng, opts);
       return { ...out, label: `Adaptiv: ${C.BOT_LEVEL_LABELS[level]}` };
     },
   };
