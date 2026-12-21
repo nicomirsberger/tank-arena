@@ -2,3 +2,10 @@ node_modules/
 .node/
 .DS_Store
 data/
+
+# Zwischenstände des Trainings (bleiben lokal)
+models/elite_gen_*.json
+models/elite_round_*.json
+models/*_backup_*.json
+# persönliche IDE-Einstellungen
+.idea/workspace.xml
