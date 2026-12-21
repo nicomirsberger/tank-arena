@@ -136,6 +136,14 @@ test('Runner: hits ohne Selbsttreffer und höchstens shots', async () => {
   assert.ok(r.result.bots.some((b) => b.hits > 0));
 });
 
+test('Runner: distance = gefahrene Strecke je Bot (stehender Bot 0, fahrender Soldat > 0)', async () => {
+  const idle = { policy: 'mlp', model: path.join(__dirname, '../fixtures/mlp_tiny.json'), greedy: true };
+  const [r] = await run([{ cmd: 'match', seed: 5, seconds: 20, bots: [{ policy: 'rules', level: 'soldier' }, idle] }]);
+  const [soldier] = r.result.bots;
+  assert.ok(Number.isFinite(soldier.distance) && soldier.distance > 100, JSON.stringify(soldier));
+  for (const b of r.result.bots) assert.ok(b.distance >= 0 && b.distance < 20 * 400, JSON.stringify(b));
+});
+
 test('Runner: mlp-Policy, Modellstufen aus modelsDir und Adaptiv', async () => {
   const fixtureFile = path.join(__dirname, '../fixtures/mlp_tiny.json');
   const model = JSON.parse(fs.readFileSync(fixtureFile, 'utf8'));

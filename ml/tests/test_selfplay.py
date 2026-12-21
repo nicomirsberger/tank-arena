@@ -65,7 +65,8 @@ def test_benchmark_is_deterministic(tiny_mirror):
     with SimulatorPool(2) as pool:
         a = benchmark(tiny_mirror, tiny_mirror, pool, games=4, seconds=10)
         b = benchmark(tiny_mirror, tiny_mirror, pool, games=4, seconds=10)
-    assert a == b and set(a) == {'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'score'}
+    assert a == b and set(a) == {'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'distPerMatch', 'score'}
+    assert a['distPerMatch'] >= 0
     assert a['score'] == pytest.approx((a['vsSoldier'] + a['vsMirror']) / 2)
     assert 0 <= a['vsSoldier'] <= 1 and 0 <= a['vsMirror'] <= 1
 
@@ -78,6 +79,15 @@ def test_accept_rules():
     assert not accept({'score': 0.9, 'shotsPerMatch': 31}, cur, owner_spm=10)   # > 3x (60-s-Partie)
     assert not accept({'score': 0.9, 'shotsPerMatch': 4.9}, cur, owner_spm=10)  # < 0,5x
     assert accept({'score': 0.9, 'shotsPerMatch': 5}, cur, owner_spm=20, seconds=30)
+
+
+def test_accept_rejects_bot_that_barely_drives():
+    # Der alte Evolutions-Elite stand nur und schoss: so ein Kandidat darf nie übernommen werden
+    from tankml.selfplay import accept
+    cur = {'score': 0.3, 'shotsPerMatch': 10}
+    good = {'score': 0.9, 'shotsPerMatch': 10, 'distPerMatch': 3000}
+    assert accept(good, cur, owner_spm=10, min_dist=1500)
+    assert not accept({**good, 'distPerMatch': 1499}, cur, owner_spm=10, min_dist=1500)
 
 
 def test_owner_shots_per_minute(tmp_path):
@@ -93,6 +103,20 @@ def test_owner_shots_per_minute(tmp_path):
     assert owner_shots_per_minute([rec], 'Niemand', kinds=None) == 0.0
 
 
+def test_shots_per_minute_all_players_is_per_player_average():
+    from tankml.io import load_recording
+    from tankml.selfplay import owner_shots_per_minute
+    from tankml.config import REPO_ROOT
+    rec = load_recording(REPO_ROOT / 'test' / 'fixtures' / 'fixture_recording.jsonl')
+    s = rec.samples
+    names = sorted(s['name'].unique())
+    shots = sum(1 for n, d in zip(rec.events['name'], rec.events['data'])
+                if n == 'shot' and d['tank'] in set(s['tank']))
+    minutes = sum((g['t'].max() - g['t'].min()) / 60 for _, g in s.groupby('tank'))
+    assert len(names) > 1
+    assert owner_shots_per_minute([rec], None, kinds=None) == pytest.approx(shots / minutes)
+
+
 def test_improve_two_rounds_history_and_callback(tiny_mirror, owner_frames):
     from tankml.selfplay import improve
     from tankml.sim import SimulatorPool
@@ -102,7 +126,7 @@ def test_improve_two_rounds_history_and_callback(tiny_mirror, owner_frames):
                              seconds=10, bench=4, on_round=lambda r, m, row: seen.append(r))
     assert [h['round'] for h in hist] == [0, 1, 2] and seen == [0, 1, 2]
     assert hist[0]['accepted'] is True
-    assert set(hist[1]) == {'round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'accepted'}
+    assert set(hist[1]) == {'round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'distPerMatch', 'accepted'}
     assert best['features'] and best['meta']['name'] in ('elite', tiny_mirror['meta'].get('name'))
 
 

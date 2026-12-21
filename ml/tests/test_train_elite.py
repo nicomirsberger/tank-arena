@@ -43,7 +43,7 @@ def test_train_elite_writes_outputs(rec_dir, tmp_path):
     assert (out / 'elite_round_0.json').exists() and (out / 'elite_round_1.json').exists()
     hist = json.loads((out / 'elite_history.json').read_text())
     assert [h['round'] for h in hist] == [0, 1]
-    assert set(hist[1]) == {'round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'accepted'}
+    assert set(hist[1]) == {'round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'distPerMatch', 'accepted'}
     with open(out / 'elite_history.csv', newline='') as f:
         assert len(list(csv.DictReader(f))) == 2
     assert sorted(p.name for p in rec_dir.iterdir()) == before

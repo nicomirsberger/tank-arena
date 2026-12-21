@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trainiert den Mirror-Bot aus den Aufzeichnungen des Besitzers und exportiert ihn als JSON."""
+"""Trainiert den Mirror-Bot aus allen Partien von Menschen (oder mit --owner nur aus denen eines Spielers)."""
 import argparse
 import sys
 from datetime import datetime, timezone
@@ -17,7 +17,8 @@ from tankml.sim import Simulator  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--owner', default=OWNER_NAME, help='Spielername des Besitzers')
+    ap.add_argument('--owner', default=None,
+                    help='nur Partien dieses Spielers verwenden (Standard: alle Menschen, z. B. --owner %s)' % OWNER_NAME)
     ap.add_argument('--with-bots', action='store_true', help='Soldat-Bot-Zeilen aus den Aufzeichnungen mit kleinem Gewicht beimischen')
     ap.add_argument('--bot-weight', type=float, default=0.3)
     ap.add_argument('--data', default=str(RECORDINGS_DIR), help='Ordner mit Aufzeichnungen')
@@ -33,10 +34,12 @@ def main():
             raise ValueError(f'Keine Aufzeichnungen (*.jsonl) in {args.data} gefunden.')
         check_same_features(recs)
         owner = select_owner(df, args.owner)
+        players = owner.groupby('name')['match'].nunique().to_dict()
+        print('Trainingsdaten von: ' + ', '.join(f'{n} ({k} Partien)' for n, k in sorted(players.items())))
         bots = bot_rows(df) if args.with_bots else None   # nur Soldat-Bots, nie andere Menschen
         aug = None
         if not args.no_mirror:
-            print(f'Spiegle {owner["match"].nunique()} eigene Partien (3 Varianten je Partie) ...')
+            print(f'Spiegle {owner["match"].nunique()} Partien (3 Varianten je Partie) ...')
             with Simulator() as sim:
                 aug = mirrored_owner_rows(recs, owner, sim)
         ds = build_dataset(owner, bots, bot_weight=args.bot_weight, seed=args.seed, df_aug=aug)
@@ -57,7 +60,8 @@ def main():
     print(f'Genauigkeit Validierung: {val["accuracy"]:.3f}')
     print(f'Genauigkeit Test: {test["accuracy"]:.3f} (Top-3: {test["top3"]:.3f})')
     print(f'Basislinie (häufigste Aktion "{ACTION_LABELS[int(max(set(ds.y_train), key=list(ds.y_train).count))]}"): {base:.3f}')
-    meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': args.owner,
+    meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': args.owner or 'alle Menschen',
+            'players': sorted(players),
             'samples': int(len(ds.y_train)), 'valAccuracy': val['accuracy'], 'testAccuracy': test['accuracy'],
             'testTop3': test['top3'], 'baseline': base, 'withBots': bool(args.with_bots),
             'mirrored': not args.no_mirror}

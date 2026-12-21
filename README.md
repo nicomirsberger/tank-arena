@@ -166,7 +166,7 @@ macht der zuletzt hinzugefügte Bot Platz. Verlässt der letzte Mensch die Parti
 |---|---|
 | **Rookie** | Regelbot: reagiert langsam (0,5 s), zielt ungenau, weicht nicht aus, nutzt keine Abpraller |
 | **Soldat** | Regelbot: reagiert schnell, zielt genau, weicht Kugeln aus, nutzt Abpraller und Power-ups |
-| **Spiegel** | Neuronales Netz, das dein eigenes Spiel nachahmt (Imitationslernen aus deinen Aufzeichnungen) |
+| **Spiegel** | Neuronales Netz, das menschliches Spiel nachahmt (Imitationslernen aus allen aufgezeichneten Partien von Menschen) |
 | **Elite** | Startet beim Spiegel und lernt aus seinen eigenen Partien: Züge vor einem Abschuss zählen mehr |
 | **Adaptiv** | Wechselt während der Partie zwischen Rookie, Soldat, Spiegel und Elite – je nach Kampfverlauf |
 
@@ -260,12 +260,14 @@ jupyter lab ml/notebooks
 **Für lange Läufe** gibt es Skripte (im aktivierten venv, im Projektordner):
 
 ```bash
-# 1. Spiegel aus deinen Aufzeichnungen -> models/mirror.json
-python ml/scripts/train_mirror.py --owner "Dein Name"
+# 1. Spiegel aus allen Partien von Menschen -> models/mirror.json
+#    (mit --owner "Dein Name" nur aus deinen eigenen Partien)
+python ml/scripts/train_mirror.py
 # 2. Elite lernt aus Selbstspiel -> models/elite.json (Standard 10 Runden à 200 Partien, ca. 2–3 Min. je Runde;
 #    zum Testen: --rounds 2 --matches 20 --bench 10). Eine vorhandene elite.json wird vorher als
 #    elite_backup_<Zeit>.json gesichert; Strg+C speichert das beste bisher übernommene Modell.
-python ml/scripts/train_elite.py --owner "Dein Name"
+#    Auch hier lernt er standardmäßig zusätzlich aus allen Partien von Menschen (--owner schränkt ein).
+python ml/scripts/train_elite.py
 # 3. Turnier und Auswertung -> models/progress.json
 python ml/scripts/evaluate.py --owner "Dein Name"
 ```
@@ -286,7 +288,9 @@ um (Kopien in `data/cache/`, die Originale bleiben unverändert). Modelle mit Ve
 **Wie der Elite lernt:** In jeder Runde spielt er viele Duelle (Temp-Ordner, nicht `data/`). Jeder seiner Züge bekommt
 ein Gewicht aus dem, was in den nächsten 3 Sekunden passiert: vor einem eigenen Abschuss mehr, vor dem eigenen Tod weniger.
 Ein neues Netz lernt deine Züge und diese gewichteten Züge. Es wird nur übernommen, wenn es auf festen Testpartien
-gegen Soldat und Spiegel mindestens so gut ist und ähnlich oft schießt wie du (0,5- bis 3-fach). Jede Runde landet in
+gegen Soldat und Spiegel mindestens so gut ist, ähnlich oft schießt wie die Menschen (0,5- bis 3-fach) und mindestens
+halb so viel fährt wie der Spiegel. Ein Bot, der nur stehen bleibt und schießt, wird so nie übernommen
+(Spalte `distPerMatch` = gefahrene Strecke je Partie in Pixeln, Vermerk „fährt zu wenig“). Jede Runde landet in
 `models/elite_history.json` und auf der Fortschrittsseite. Wichtige Schalter: `--rounds`, `--matches`, `--bench`, `--workers`.
 
 Ein Neustart des Servers ist nicht nötig: Er lädt die Modelle beim Partiestart und bei „Zurück zur Lobby“ neu,

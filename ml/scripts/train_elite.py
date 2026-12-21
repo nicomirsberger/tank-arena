@@ -23,14 +23,15 @@ from tankml.prepare import check_same_features, select_owner  # noqa: E402
 from tankml.selfplay import improve, owner_shots_per_minute  # noqa: E402
 from tankml.sim import Simulator, SimulatorPool  # noqa: E402
 
-HISTORY_FIELDS = ['round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'accepted', 'note']
+HISTORY_FIELDS = ['round', 'vsSoldier', 'vsMirror', 'kd', 'shotsPerMatch', 'distPerMatch', 'accepted', 'note']
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--start', default=str(MODELS_DIR / 'mirror.json'), help='Startmodell (Mirror)')
     ap.add_argument('--out-dir', default=str(MODELS_DIR), help='Ausgabeordner')
-    ap.add_argument('--owner', default=os.environ.get('TANKML_OWNER', OWNER_NAME), help='Spielername des Besitzers')
+    ap.add_argument('--owner', default=os.environ.get('TANKML_OWNER'),
+                    help='nur Partien dieses Spielers verwenden (Standard: alle Menschen, z. B. --owner %s)' % OWNER_NAME)
     ap.add_argument('--data', default=str(RECORDINGS_DIR), help='Ordner mit den eigenen Aufzeichnungen')
     ap.add_argument('--rounds', type=int, default=sp.ROUNDS)
     ap.add_argument('--matches', type=int, default=sp.MATCHES, help='Selbstspiel-Partien je Runde')
@@ -66,7 +67,7 @@ def main(argv=None):
         owner = select_owner(df, args.owner)
         aug = None
         if not args.no_mirror:
-            print(f'Spiegle {owner["match"].nunique()} eigene Partien (3 Varianten je Partie) ...')
+            print(f'Spiegle {owner["match"].nunique()} Partien von Menschen (3 Varianten je Partie) ...')
             with Simulator() as sim:
                 aug = mirrored_owner_rows(recs, owner, sim)
     except ValueError as err:
@@ -76,7 +77,7 @@ def main(argv=None):
         print(f'Fehler (Headless-Runner): {err}', file=sys.stderr)
         return 1
     owner_spm = owner_shots_per_minute(recs, args.owner)
-    print(f'Du schießt im Schnitt {owner_spm:.1f}-mal pro Minute; der Elite darf das 0,5- bis 3-Fache.')
+    print(f'Menschen schießen im Schnitt {owner_spm:.1f}-mal pro Minute; der Elite darf das 0,5- bis 3-Fache.')
 
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -109,7 +110,8 @@ def main(argv=None):
         if row.get('note'):
             verdict += f' ({row["note"]})'
         print(f'{label}: gegen Soldat {row["vsSoldier"]:.0%}, gegen Spiegel {row["vsMirror"]:.0%}, '
-              f'K/D {row["kd"]:.2f}, Schüsse/Partie {row["shotsPerMatch"]:.1f}{verdict}', flush=True)
+              f'K/D {row["kd"]:.2f}, Schüsse/Partie {row["shotsPerMatch"]:.1f}, '
+              f'Strecke/Partie {row.get("distPerMatch", 0):.0f} px{verdict}', flush=True)
 
     try:
         with SimulatorPool(args.workers) as pool:

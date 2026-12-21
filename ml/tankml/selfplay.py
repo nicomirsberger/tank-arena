@@ -30,8 +30,10 @@ SECONDS = 60
 BENCH = 40
 BENCH_SEED0 = 10_000   # feste Testpartien: Seeds BENCH_SEED0 .. BENCH_SEED0 + games - 1
 SHOTS_BAND = (0.5, 3.0)   # erlaubte Schüsse je Partie relativ zum Besitzer
+MOVE_MIN_SHARE = 0.5      # ein Kandidat muss mindestens halb so viel fahren wie der Mirror (kein Stehen + Schießen)
 SELFPLAY_SEED0 = 1_000_000   # Selbstspiel-Seeds liegen weit über den Testpartien (nie dieselben Partien)
 NO_DATA_NOTE = 'keine verwertbaren Selbstspiel-Daten'
+TOO_LITTLE_DRIVING_NOTE = 'fährt zu wenig'
 
 
 def selfplay_seed(seed, round_no, i):
@@ -123,7 +125,7 @@ def benchmark(model, mirror, sim, games=BENCH, seconds=SECONDS):
     seeds = [BENCH_SEED0 + i for i in range(games)]
     jobs = [{'bots': [learner, opp], 'seed': s, 'seconds': seconds} for opp in opps.values() for s in seeds]
     res = sim.map(jobs)
-    out, kills, deaths, shots = {}, 0, 0, 0
+    out, kills, deaths, shots, dist = {}, 0, 0, 0, 0
     for j, key in enumerate(opps):
         points = 0.0
         for r in res[j * games:(j + 1) * games]:
@@ -132,40 +134,46 @@ def benchmark(model, mirror, sim, games=BENCH, seconds=SECONDS):
             kills += me['kills']
             deaths += me['deaths']
             shots += me['shots']
+            dist += me.get('distance', 0)
         out[key] = points / games
     out['kd'] = kills / max(deaths, 1)
     out['shotsPerMatch'] = shots / (2 * games)
+    out['distPerMatch'] = dist / (2 * games)
     out['score'] = (out['vsSoldier'] + out['vsMirror']) / 2
     return out
 
 
 def owner_shots_per_minute(recs, owner, kinds=('human',)):
-    """Schüsse des Besitzers pro Minute über alle seine Aufnahmen (0, wenn er nicht vorkommt)."""
+    """Schüsse pro Minute und Spieler über alle Aufnahmen (0, wenn niemand passt). `owner=None` = alle Spieler."""
     shots, minutes = 0, 0.0
     for r in recs:
         s = r.samples
-        mine = s[s['name'] == owner]
+        mine = s if owner is None else s[s['name'] == owner]
         if kinds is not None:
             mine = mine[mine['kind'].isin(kinds)]
         if mine.empty:
             continue
         tanks = set(int(t) for t in mine['tank'].unique())
-        minutes += (mine['t'].max() - mine['t'].min()) / 60
+        minutes += sum((g['t'].max() - g['t'].min()) / 60 for _, g in mine.groupby('tank'))
         ev = r.events
         shots += sum(1 for n, d in zip(ev['name'], ev['data']) if n == 'shot' and isinstance(d, dict) and d.get('tank') in tanks)
     return shots / minutes if minutes > 0 else 0.0
 
 
-def accept(candidate, current, owner_spm, seconds=SECONDS):
-    """Übernehmen, wenn mindestens so gut wie bisher und die Schüsse je Partie im erlaubten Band um den Besitzer liegen."""
+def accept(candidate, current, owner_spm, seconds=SECONDS, min_dist=None):
+    """Übernehmen, wenn mindestens so gut wie bisher, die Schüsse je Partie im erlaubten Band um den Besitzer liegen
+    und der Kandidat genug fährt (`min_dist` px je Partie; None = nicht prüfen)."""
     per_match = owner_spm * seconds / 60
     lo, hi = SHOTS_BAND[0] * per_match, SHOTS_BAND[1] * per_match
+    if min_dist is not None and candidate.get('distPerMatch', 0) < min_dist:
+        return False
     return candidate['score'] >= current['score'] and lo <= candidate['shotsPerMatch'] <= hi
 
 
 def _row(round_no, stats, accepted):
     return {'round': round_no, 'vsSoldier': stats['vsSoldier'], 'vsMirror': stats['vsMirror'],
-            'kd': stats['kd'], 'shotsPerMatch': stats['shotsPerMatch'], 'accepted': bool(accepted)}
+            'kd': stats['kd'], 'shotsPerMatch': stats['shotsPerMatch'], 'distPerMatch': stats.get('distPerMatch', 0),
+            'accepted': bool(accepted)}
 
 
 def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matches=MATCHES, seconds=SECONDS,
@@ -177,6 +185,7 @@ def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matche
     Selbstspiel und Testpartien ist immer `start_model`."""
     current, cur_stats = start_model, benchmark(start_model, start_model, sim, bench, seconds)
     history = [_row(0, cur_stats, True)]
+    min_dist = MOVE_MIN_SHARE * cur_stats.get('distPerMatch', 0)
     if on_round:
         on_round(0, current, history[0])
     replay = deque(maxlen=max(1, keep_rounds))
@@ -197,11 +206,13 @@ def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matche
                 export_mlp(clf, ds.features, ds.mean, ds.std, path)
                 cand = load_exported(path)
                 stats = benchmark(cand, start_model, sim, bench, seconds)
-                ok = accept(stats, cur_stats, owner_spm, seconds)
+                ok = accept(stats, cur_stats, owner_spm, seconds, min_dist)
                 if ok:
                     cand['meta'] = {**(cand.get('meta') or {}), 'name': 'elite', 'round': r, 'score': stats['score']}
                     current, cur_stats = cand, stats
                 row = _row(r, stats, ok)
+                if not ok and stats.get('distPerMatch', 0) < min_dist:
+                    row['note'] = TOO_LITTLE_DRIVING_NOTE
             history.append(row)
             if on_round:
                 on_round(r, current, row)

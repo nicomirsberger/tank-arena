@@ -33,7 +33,15 @@ def check_same_features(recordings):
 
 
 def select_owner(df, owner=OWNER_NAME, kinds=('human',)):
-    """Zeilen des Besitzers (Name entscheidet; `kinds=None` erlaubt auch Bot-Zeilen, z. B. für Tests)."""
+    """Zeilen des Besitzers (Name entscheidet; `kinds=None` erlaubt auch Bot-Zeilen, z. B. für Tests).
+
+    `owner=None` nimmt alle Spieler der Arten `kinds` – standardmäßig also alle Menschen."""
+    if owner is None:
+        rows = df if kinds is None else df[df['kind'].isin(kinds)]
+        if rows.empty:
+            found = sorted(df['name'].unique().tolist()) if len(df) else []
+            raise ValueError(f'Keine Aufzeichnungen von Menschen gefunden. Gefundene Namen: {found}')
+        return rows.reset_index(drop=True)
     rows = df[df['name'] == owner]
     if kinds is not None:
         rows = rows[rows['kind'].isin(kinds)]

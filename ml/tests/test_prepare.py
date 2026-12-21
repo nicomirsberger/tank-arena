@@ -27,6 +27,17 @@ def test_select_owner_name_decides_and_bots_opt_in(df):
         select_owner(df, 'Bot Rookie 1')  # kind 'bot' ist standardmäßig ausgeschlossen
 
 
+def test_select_owner_none_takes_all_humans(df):
+    d = df.copy()
+    tanks = sorted(d['tank'].unique())
+    d.loc[d['tank'] == tanks[0], 'kind'] = 'human'
+    d.loc[d['tank'] == tanks[1], 'kind'] = 'human'
+    rows = select_owner(d, None)
+    assert set(rows['tank']) == {tanks[0], tanks[1]} and (rows['kind'] == 'human').all()
+    with pytest.raises(ValueError, match='Keine Aufzeichnungen von Menschen'):
+        select_owner(df, None)   # im Fixture spielen nur Bots
+
+
 def test_clean_drops_protected_and_long_idle(df):
     out = clean(df)
     assert (out['self_protected'] < 0.5).all() and len(out) < len(df)

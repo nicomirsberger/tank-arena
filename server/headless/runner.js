@@ -21,6 +21,7 @@ const { extractFeatures, FEATURE_NAMES, FEATURES_VERSION } = require('../bots/fe
 
 const MODES = ['ffa', 'teams', 'survival'];
 const r4 = (v) => Math.round(v * 10000) / 10000;
+const MAX_STEP_PX = 40; // mehr pro Tick ist kein Fahren, sondern ein Respawn
 
 /** Prüft den Befehl und baut je Bot eine Policy; wirft bei ungültiger Eingabe (-> ok:false). */
 function parseMatch(cmd) {
@@ -78,7 +79,7 @@ async function playMatch(cmd, recordFile) {
   });
   specs.forEach((s, i) => game.addController(new BotController({ tankId: i + 1, policy: s.policy, policyFactory: s.policyFactory, decideEvery: C.BOT_DECIDE_EVERY })));
 
-  const stats = new Map(players.map((p) => [p.id, { shots: 0, hits: 0 }]));
+  const stats = new Map(players.map((p) => [p.id, { shots: 0, hits: 0, distance: 0 }]));
   game.on('shot', (tank) => { const s = stats.get(tank.id); if (s) s.shots++; });
   // Treffer = Kugel/Mine eines Bots trifft einen anderen Panzer (auch Abwehr durch Schutz/Schild); Selbsttreffer zählen nicht
   game.on('hit', (victim, bullet) => {
@@ -88,14 +89,29 @@ async function playMatch(cmd, recordFile) {
 
   let rec = null;
   if (recordFile) rec = new Recorder({ file: recordFile, game, players, settings }).start();
+  // Gefahrene Strecke (px) je Panzer; Sprünge beim Respawn zählen nicht
+  const lastPos = new Map();
+  const trackDistance = () => {
+    for (const p of players) {
+      const tank = game.tanks.get(p.id);
+      const prev = lastPos.get(p.id);
+      if (tank && tank.alive && prev) {
+        const d = Math.hypot(tank.x - prev.x, tank.y - prev.y);
+        if (d < MAX_STEP_PX) stats.get(p.id).distance += d;
+      }
+      lastPos.set(p.id, tank && tank.alive ? { x: tank.x, y: tank.y } : null);
+    }
+  };
   const maxTicks = Math.ceil(seconds * C.TICK_RATE) + 10;
-  for (let i = 0; i < maxTicks && !game.ended; i++) game.step(1 / C.TICK_RATE);
+  trackDistance();
+  for (let i = 0; i < maxTicks && !game.ended; i++) { game.step(1 / C.TICK_RATE); trackDistance(); }
   if (!game.ended) game.finish('time');
   if (rec) await rec.done;
 
   const bots = players.map((p, i) => {
     const tank = game.tanks.get(p.id);
-    return { index: i, id: p.id, kills: tank.kills, deaths: tank.deaths, ...stats.get(p.id) };
+    const s = stats.get(p.id);
+    return { index: i, id: p.id, kills: tank.kills, deaths: tank.deaths, ...s, distance: Math.round(s.distance) };
   });
   return {
     result: {
