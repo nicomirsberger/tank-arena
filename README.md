@@ -434,3 +434,10 @@ Die CI (`.github/workflows/ci.yml`) führt bei jedem Push und Pull Request `npm 
 | Spiegel/Elite gesperrt („nicht trainiert“) | Modell fehlt oder hat eine alte Merkmalsversion: neu trainieren, dann „Zurück zur Lobby“. |
 | „Keine Daten für Spieler …“ | `--owner` bzw. `OWNER_NAME` weicht vom Namen im Spiel ab; die Meldung nennt die gefundenen Namen. |
 | „mindestens 3 Partien benötigt“ | Weiterspielen und aufzeichnen, dann erneut trainieren. |
+
+## Mitwirkende
+
+| Person | Rolle |
+|---|---|
+| Nico Mirsberger | Entwicklung |
+| Andre Richter ([github.com/Andreercz](https://github.com/Andreercz)) | Co-Auditor und Mitentwickler |

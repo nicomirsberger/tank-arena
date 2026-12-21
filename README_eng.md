@@ -436,3 +436,10 @@ The CI (`.github/workflows/ci.yml`) runs `npm test` (Node job) and `pytest` (Pyt
 | Mirror/Elite locked (“nicht trainiert” = not trained) | Model missing or has an old feature version: retrain, then “Zurück zur Lobby” (back to lobby). |
 | “Keine Daten für Spieler …” (no data for player) | `--owner` or `OWNER_NAME` differs from the in-game name; the message lists the names found. |
 | “mindestens 3 Partien benötigt” (at least 3 matches required) | Keep playing with recording on, then train again. |
+
+## Contributors
+
+| Person | Role |
+|---|---|
+| Nico Mirsberger | Development |
+| Andre Richter ([github.com/Andreercz](https://github.com/Andreercz)) | Co-auditor and co-developer |
