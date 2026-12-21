@@ -654,15 +654,19 @@ Testpartien weg (gleicher Split und Seed). Rechnet das Notebook selbst, nutzt es
 (Mirror gegen Regel-Bots und Adaptiv) übernimmt das ELO-Turnier in Notebook 05.'''),
         new_code_cell('''\
 ABLATION_LABELS = {'none': 'ohne Augmentation', 'mirror': 'Spiegelung', 'soldier_0.1': 'Spiegelung + Soldat 0,1',
-                   'soldier_0.3': 'Spiegelung + Soldat 0,3', 'class_weights': 'Spiegelung + Klassengewichte'}
+                   'soldier_0.3': 'Spiegelung + Soldat 0,3', 'class_weights_0.5': 'Spiegelung + halbe Klassengewichte',
+                   'class_weights': 'Spiegelung + volle Klassengewichte'}
 ablation = cached_csv('ablation.csv', 'ml/scripts/ablation.py')
 if ablation is None:
-    variants = [('none', None, None, {})]
+    no_cw = {'class_weight_power': 0.0}   # wie ablation.py: nur die genannte Zutat ändert sich
+    variants = [('none', None, None, no_cw)]
     if dev_aug is not None:
-        variants += [('mirror', dev_aug, None, {}), ('class_weights', dev_aug, None, {'class_weight_power': 1.0})]
+        variants += [('mirror', dev_aug, None, no_cw),
+                     ('class_weights_0.5', dev_aug, None, {'class_weight_power': 0.5}),
+                     ('class_weights', dev_aug, None, {'class_weight_power': 1.0})]
         extra_bots = bots_df[~bots_df['match'].isin(owner_df['match'].unique())]   # Partien ohne den Besitzer
         if len(extra_bots):
-            variants.append(('soldier_0.3', dev_aug, 0.3, {}))
+            variants.append(('soldier_0.3', dev_aug, 0.3, no_cw))
     rows = []
     for name, aug_part, bot_w, extra in variants:
         try:

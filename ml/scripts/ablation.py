@@ -6,7 +6,8 @@ Varianten (jeweils CV-Macro-F1 auf echten, ungespiegelten Menschen-Partien):
   mirror         mit Spiegel-Augmentation (links/rechts, oben/unten, 180°)
   soldier_0.1    Spiegelung + Soldat-Bot-Daten mit Gewicht 0,1
   soldier_0.3    Spiegelung + Soldat-Bot-Daten mit Gewicht 0,3
-  class_weights  Spiegelung + Klassengewichte (class_weight_power = 1)
+  class_weights_0.5  Spiegelung + halbe Klassengewichte (class_weight_power = 0,5, Standard)
+  class_weights  Spiegelung + volle Klassengewichte (class_weight_power = 1)
 
 Wie bei train_mirror.py werden zuerst die finalen Testpartien bestimmt (split_by_match(clean(owner), seed)); die
 Kreuzvalidierung läuft nur auf den übrigen Partien, damit die Entscheidung über Zutaten die Testpartien nie sieht.
@@ -30,12 +31,15 @@ from tankml.sim import Simulator  # noqa: E402
 
 BOT_DIR = REPO_ROOT / 'data' / 'bot_recordings'
 # Name -> (Beschreibung, Spiegelung?, Bot-Gewicht oder None, Hyperparameter)
+# Ohne Klassengewichte festgelegt (unabhängig vom Standard in config.MLP_PARAMS), damit jede Variante genau eine Zutat ändert.
+NO_CW = {'class_weight_power': 0.0}
 VARIANTS = {
-    'none': ('ohne Augmentation', False, None, {}),
-    'mirror': ('mit Spiegel-Augmentation', True, None, {}),
-    'soldier_0.1': ('Spiegelung + Soldat-Daten (Gewicht 0,1)', True, 0.1, {}),
-    'soldier_0.3': ('Spiegelung + Soldat-Daten (Gewicht 0,3)', True, 0.3, {}),
-    'class_weights': ('Spiegelung + Klassengewichte', True, None, {'class_weight_power': 1.0}),
+    'none': ('ohne Augmentation', False, None, NO_CW),
+    'mirror': ('mit Spiegel-Augmentation', True, None, NO_CW),
+    'soldier_0.1': ('Spiegelung + Soldat-Daten (Gewicht 0,1)', True, 0.1, NO_CW),
+    'soldier_0.3': ('Spiegelung + Soldat-Daten (Gewicht 0,3)', True, 0.3, NO_CW),
+    'class_weights_0.5': ('Spiegelung + halbe Klassengewichte', True, None, {'class_weight_power': 0.5}),
+    'class_weights': ('Spiegelung + volle Klassengewichte', True, None, {'class_weight_power': 1.0}),
 }
 COLUMNS = ['variant', 'macro_f1_mean', 'macro_f1_std', 'accuracy_mean', 'balanced_accuracy_mean', 'fire_f1_mean']
 

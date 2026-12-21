@@ -49,7 +49,8 @@ def test_ablation_unknown_variant(tmp_path, capsys):
 
 
 def test_default_variants_match_plan():
-    assert list(_load().VARIANTS) == ['none', 'mirror', 'soldier_0.1', 'soldier_0.3', 'class_weights']
+    assert list(_load().VARIANTS) == ['none', 'mirror', 'soldier_0.1', 'soldier_0.3', 'class_weights_0.5',
+                                     'class_weights']
 
 
 def test_no_final_test_match_in_ablation_cv(tmp_path, monkeypatch):
