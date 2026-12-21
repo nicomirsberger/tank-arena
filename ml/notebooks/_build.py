@@ -394,7 +394,7 @@ aug_df = None
 if MIRROR:
     with Simulator() as sim:
         aug_df = mirrored_owner_rows(recs, owner_df, sim)
-ds = build_dataset(owner_df, bots_df if (WITH_BOTS and len(bots_df)) else None, bot_weight=0.3, seed=0, df_aug=aug_df)
+ds = build_dataset(owner_df, bots_df if (WITH_BOTS and len(bots_df)) else None, bot_weight=0.3, seed=config.SEED, df_aug=aug_df)
 print(f'Training {ds.X_train.shape}, Validierung {ds.X_val.shape}, Test {ds.X_test.shape}')'''),
         new_markdown_cell('## Basislinie\n\nBevor wir ein Netz bewerten, brauchen wir einen Maßstab: Wie gut wäre ein Modell, das **immer die häufigste Aktion** der Trainingsdaten sagt? '
                           'Ein Netz muss diese Zahl deutlich übertreffen, sonst hat es nichts Sinnvolles gelernt.'),
@@ -497,7 +497,7 @@ from tankml.prepare import clean, split_by_match
 test_matches = sorted(split_by_match(clean(owner_df), seed=config.SEED)[2]['match'].unique())
 dev = owner_df[~owner_df['match'].isin(test_matches)]
 dev_aug = aug_df[~aug_df['match'].isin(test_matches)] if aug_df is not None else None
-dev_bots = bots_df if (WITH_BOTS and len(bots_df)) else None
+dev_bots = bots_df[~bots_df['match'].isin(test_matches)] if (WITH_BOTS and len(bots_df)) else None
 K, MIN_ROWS = (2, 20) if QUICK else (5, 50)
 CV_KW = dict(df_bots=dev_bots, bot_weight=0.3, k=K, min_rows=MIN_ROWS, seed=config.SEED)
 print(f'Entwicklungsdaten: {dev["match"].nunique()} Partien (ohne die {len(test_matches)} Testpartien), {K} Folds')
@@ -646,7 +646,8 @@ auf echten, ungespiegelten Menschen-Partien:
 | `none` | ohne Datenanreicherung |
 | `mirror` | mit Spiegel-Augmentation (links/rechts, oben/unten, 180°) |
 | `soldier_0.1` / `soldier_0.3` | Spiegelung + Soldat-Bot-Daten mit Gewicht 0,1 bzw. 0,3 |
-| `class_weights` | Spiegelung + Klassengewichte (seltene Aktionen zählen mehr) |
+| `class_weights_0.5` | Spiegelung + halbe Klassengewichte (gewählt, Standard in `config.py`) |
+| `class_weights` | Spiegelung + volle Klassengewichte (seltene Aktionen zählen mehr) |
 
 Eine Zutat lohnt sich nur, wenn ihr Balken **über die Fehlerbalken** (± Standardabweichung) der Vergleichsvariante hinausragt.
 Die volle Studie macht `python ml/scripts/ablation.py` (Ergebnis `models/ablation.csv`); wie `train_mirror.py` lässt sie die finalen

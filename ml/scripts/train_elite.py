@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tankml import selfplay as sp  # noqa: E402
 from tankml.augment import mirrored_owner_rows  # noqa: E402
-from tankml.config import MODELS_DIR, OWNER_NAME, RECORDINGS_DIR  # noqa: E402
+from tankml.config import MODELS_DIR, OWNER_NAME, RECORDINGS_DIR, SEED  # noqa: E402
 from tankml.export import load_exported  # noqa: E402
 from tankml.io import load_all  # noqa: E402
 from tankml.prepare import check_same_features, select_owner  # noqa: E402
@@ -38,7 +38,7 @@ def main(argv=None):
     ap.add_argument('--seconds', type=int, default=sp.SECONDS, help='Spielzeit je Partie')
     ap.add_argument('--bench', type=int, default=sp.BENCH, help='Testpartien je Gegner (Soldat, Mirror)')
     ap.add_argument('--workers', type=int, default=4)
-    ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument("--seed", type=int, default=SEED, help="Seed für Split (wie train_mirror.py) und Training")
     ap.add_argument('--half-life', type=float, default=sp.HALF_LIFE)
     ap.add_argument('--window', type=float, default=sp.WINDOW)
     ap.add_argument('--beta', type=float, default=sp.BETA)

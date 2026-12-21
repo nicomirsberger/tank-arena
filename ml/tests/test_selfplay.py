@@ -190,3 +190,17 @@ def test_improve_trains_candidates_without_class_weights(tiny_mirror, owner_fram
         sp.improve(tiny_mirror, *owner_frames, pool, owner_spm=10, rounds=1, matches=2, seconds=10, bench=2)
     assert SELFPLAY_PARAMS['class_weight_power'] == 0.0
     assert seen and all(p and p['class_weight_power'] == 0.0 for p in seen)
+
+
+def test_improve_uses_its_seed_for_the_split(tiny_mirror, owner_frames, monkeypatch):
+    """Der Split im Selbstspiel folgt dem übergebenen Seed (wie train_mirror --seed), nicht einer festen 0."""
+    import tankml.selfplay as sp
+    from tankml.sim import SimulatorPool
+    seeds = []
+    real = sp.build_dataset
+    monkeypatch.setattr(sp, 'build_dataset', lambda *a, **kw: seeds.append(kw.get('seed')) or real(*a, **kw))
+    monkeypatch.setattr(sp, 'benchmark', lambda *a, **k: {'vsSoldier': 0.5, 'vsMirror': 0.5, 'kd': 1,
+                                                          'shotsPerMatch': 10, 'score': 0.5})
+    with SimulatorPool(1) as pool:
+        sp.improve(tiny_mirror, *owner_frames, pool, owner_spm=10, rounds=1, matches=2, seconds=10, bench=2, seed=7)
+    assert seeds and set(seeds) == {7}

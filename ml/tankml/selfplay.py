@@ -202,7 +202,7 @@ def improve(start_model, owner_df, aug_df, sim, owner_spm, rounds=ROUNDS, matche
                 row = {**_row(r, cur_stats, False), 'note': NO_DATA_NOTE}
             else:
                 ds = build_dataset(owner_df, df_aug=aug, df_weighted=pd.concat(list(replay), ignore_index=True),
-                                   weighted_share=self_share, seed=0)
+                                   weighted_share=self_share, seed=seed)   # gleicher Split-Seed wie train_mirror
                 clf = train_mlp(ds, params={'class_weight_power': SELFPLAY_PARAMS['class_weight_power']},
                                 hidden=hidden, max_iter=max_iter, seed=seed + r)
                 path = out_dir / f'candidate_{r}.json'

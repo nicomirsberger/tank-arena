@@ -73,7 +73,7 @@ for model bots (Mirror, Elite) also the **three most important factors** behind 
 
 - **Replays:** <http://localhost:3000/replay> (link in the lobby) plays back matches from `data/recordings/` and `data/replays/` –
   play/pause, speed 0.5–4×, timeline. Comparison replays of two bots are created by
-  `python ml/scripts/record_showcase.py --a models/elite_round_1.json --b elite` (`--a`/`--b`: level `rookie`, `soldier`,
+  `python ml/scripts/record_showcase.py --a mirror --b elite` (`--a`/`--b`: level `rookie`, `soldier`,
   `adaptive`, `mirror`, `elite` or path to a model JSON; output in `data/replays/`).
   > Note: recordings contain player names and can be fetched by anyone on the network via `/api/recordings`.
 - **Spectator mode:** lobby switch **“Nur zuschauen”** (spectate only) – the bots play against each other without humans (not in survival mode).
@@ -122,7 +122,7 @@ a game state 10 times per second and **one sample line per tank** with feature v
 plus events (shot, hit, kill) and the result. The notebook shows the action distribution,
 position heatmaps and differences between humans and bots.
 
-**Data available:** 14 recorded matches of humans (players: Nico, Tester, Gast), about 13 000 rows after cleaning.
+**Data available:** 14 recorded matches of humans (players: Nico, Tester, Gast), about 14 000 rows after cleaning.
 In addition, 40 bot matches in `data/bot_recordings/` (Soldier practice data, used only for the ablation study).
 
 > `data/recordings/` is the training data and cannot be regenerated: **do not delete**. `data/` is not in Git.
@@ -171,7 +171,7 @@ index `turn*6 + move*2 + fire`.
 Trained with Adam and cross-entropy. All hyperparameters are defined centrally in `ml/tankml/config.py`
 (`MLP_PARAMS`, `SELFPLAY_PARAMS`, `SEED`) and are stored in the model under `meta.hyperparams`.
 The **L2 regularisation `alpha = 3`** is crucial: without it the network
-memorises the few matches and performs worse than the baseline on new matches (cross-validation: alpha 0.0001 → 25 %, 3 → 35 %).
+memorises the few matches and performs worse than the baseline on new matches (hyperparameter search, (64, 64), p 0.5: alpha 0.3 → macro F1 0.292, 1 → 0.364, 3 → 0.374, 10 → 0.300).
 In the game the action is **sampled from the softmax distribution** (temperature 1) instead of taking the most likely one –
 otherwise the bot would never shoot, because “fire” is almost never the most frequent action.
 
@@ -215,7 +215,8 @@ but cost too much accuracy on the other actions.
 | 75 % | 7.0 | 0.361 ± 0.024 | 0.634 |
 | 100 % | 9.0 | 0.374 ± 0.032 | 0.632 |
 
-The curve is still rising at the end and has not flattened: **more human matches would keep improving the Mirror.**
+The curve is still rising at the end, but the gains shrink (+0.038 / +0.016 / +0.013; the last step lies within the spread):
+**more human matches should keep improving the Mirror, though probably in small steps.**
 That is the most effective next step; more bot data does not help (ablation).
 
 **Elite = weighted imitation learning from self-play.** It starts from the Mirror, then in each round:
@@ -235,7 +236,8 @@ That is the most effective next step; more bot data does not help (ablation).
 
 ### 5. Evaluation (`05_evaluation.ipynb`, `tankml/evaluate.py`, `tankml/metrics.py`, `tankml/elo.py`)
 
-**Mirror on 3 unseen test matches** (`models/mirror_metrics.json`) and, for comparison, the cross-validation:
+**Mirror on 3 unseen test matches** (`models/mirror_metrics.json`) and, for comparison, the cross-validation. With only 3 test matches
+(751 moves) the test score is uncertain; that it lies above the CV score is chance in the choice of matches, not a real improvement.
 
 | Metric | Test (3 matches) | CV (5 folds, used for selection) |
 |---|---|---|
@@ -258,11 +260,12 @@ F1 turn/move/fire evaluate the three sub-decisions separately.
 trade-off: the earlier model without class weights reached ~0.64 accuracy but never predicted “fire” (F1 fire 0,
 macro F1 ~0.30) and only shot in the game because actions are sampled from the distribution. With half class weights accuracy drops
 slightly, while macro F1 (0.403) and F1 fire (0.352) rise clearly, and the bot stays well above the baseline (0.292).
-In the bench the tuned Mirror wins 24 % of duels against the Soldier (previously 6 %). Accuracy alone is misleading with imbalanced classes.
+In the self-play bench the tuned Mirror reaches a point rate of 24 % against the Soldier (win = 1, draw = ½; previously 6 %);
+actual wins are rarer (tournament below: 1 of 20 duels). Accuracy alone is misleading with imbalanced classes.
 
 **Elite:** tournament of all levels against each other, win rates with 95 % confidence interval (Wilson), progress per training round (`models/elite_history.csv`).
 
-Progress of the latest training run (`models/elite_history.csv`, 80 bench matches each):
+Progress of the latest training run (`models/elite_history.csv`, 80 bench matches each; values = point rate, win = 1, draw = ½):
 
 | Round | vs Soldier | vs Mirror | K/D | Shots/match | Distance/match | Gate |
 |---|---|---|---|---|---|---|
@@ -271,7 +274,8 @@ Progress of the latest training run (`models/elite_history.csv`, 80 bench matche
 | 9 | 18 % | 51 % | 0.20 | 41 | 4901 px | **accepted** |
 | 10 | 13 % | 39 % | 0.11 | 35 | 4955 px | rejected |
 
-**Check against phase 1 (Elite):** the goal "Elite beats the Mirror" is **not met**. Round 9 only just passed the gate
+**Check against phase 1 (Elite):** both sub-goals are **not met**: "≥ 60 % against the Soldier" (tournament: 0 of 20 wins) and
+"Elite beats the Mirror". Round 9 only just passed the gate
 (score 34.4 % vs 33.8 %), and in the independent tournament (below) Elite even ranks below the Mirror, so the acceptance was
 noise from the 80 bench matches. Causes: the tuned Mirror is a much stronger starting point than before, and kill-weighted
 self-play moves carry little signal (K/D below 0.25). Next steps: a stricter gate (more bench matches or a minimum margin),
@@ -280,7 +284,7 @@ more self-play per round, a longer reward horizon.
 **Elo** (`models/elo.csv`): Bradley-Terry model over Rookie, Soldier, Adaptive, Mirror, Elite and all `elite_round_*`;
 Soldier = 1000, one virtual draw against the Soldier stabilises the estimate, 95 % intervals by bootstrap.
 
-Result (`python ml/scripts/evaluate.py --seeds 10`, 20 duels of 60 s per pair):
+Result (`python ml/scripts/evaluate.py --seeds 10 --seconds 60`, 20 duels of 60 s per pair):
 
 | Level | Elo | 95 % interval |
 |---|---|---|
@@ -414,7 +418,7 @@ the client interpolates about 70 ms in the past. All game values are in `server/
 
 ```bash
 npm test          # game: integration test with simulated players + unit tests
-npm run ml:test   # Python part (needs ml/.venv)
+npm run ml:test   # Python part (needs ml/.venv; Windows: ml\.venv\Scripts\python -m pytest ml/tests)
 npm run bench     # inference time of the bots
 ```
 

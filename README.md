@@ -71,7 +71,7 @@ bei Modell-Bots (Spiegel, Elite) zusätzlich die **drei wichtigsten Einflussfakt
 
 - **Replays:** <http://localhost:3000/replay> (Link in der Lobby) spielt Partien aus `data/recordings/` und `data/replays/` ab –
   Play/Pause, Tempo 0,5–4×, Zeitleiste. Vergleichs-Replays zweier Bots erzeugt
-  `python ml/scripts/record_showcase.py --a models/elite_round_1.json --b elite` (`--a`/`--b`: Stufe `rookie`, `soldier`,
+  `python ml/scripts/record_showcase.py --a mirror --b elite` (`--a`/`--b`: Stufe `rookie`, `soldier`,
   `adaptive`, `mirror`, `elite` oder Pfad zu einem Modell-JSON; Ausgabe in `data/replays/`).
   > Hinweis: Aufnahmen enthalten Spielernamen und sind für alle im WLAN über `/api/recordings` abrufbar.
 - **Zuschauermodus:** Lobby-Schalter **„Nur zuschauen“** – die Bots spielen ohne Menschen gegeneinander (nicht im Überlebensmodus).
@@ -120,7 +120,7 @@ Mit dem Lobby-Schalter **„Spiel aufzeichnen“** (standardmäßig an) wird jed
 dazu Ereignisse (Schuss, Treffer, Abschuss) und das Ergebnis. Das Notebook zeigt Aktionsverteilung,
 Positions-Heatmaps und Unterschiede zwischen Menschen und Bots.
 
-**Datenbestand:** 14 aufgezeichnete Partien von Menschen (Spieler: Nico, Tester, Gast), nach der Bereinigung ca. 13 000 Zeilen.
+**Datenbestand:** 14 aufgezeichnete Partien von Menschen (Spieler: Nico, Tester, Gast), nach der Bereinigung ca. 14 000 Zeilen.
 Dazu 40 Bot-Partien in `data/bot_recordings/` (Soldat-Übungsdaten, nur für die Ablationsstudie).
 
 > `data/recordings/` sind die Trainingsdaten und lassen sich nicht neu erzeugen: **nicht löschen**. `data/` ist nicht im Git.
@@ -169,7 +169,7 @@ Index `turn*6 + move*2 + fire`.
 Trainiert mit Adam und Kreuzentropie. Alle Hyperparameter stehen zentral in `ml/tankml/config.py`
 (`MLP_PARAMS`, `SELFPLAY_PARAMS`, `SEED`) und werden im Modell unter `meta.hyperparams` mitgespeichert.
 Die **L2-Regularisierung `alpha = 3`** ist entscheidend: Ohne sie lernt das Netz
-die wenigen Partien auswendig und ist auf neuen Partien schlechter als die Basislinie (Kreuzvalidierung: alpha 0,0001 → 25 %, 3 → 35 %).
+die wenigen Partien auswendig und ist auf neuen Partien schlechter als die Basislinie (Hyperparameter-Suche, (64, 64), p 0,5: alpha 0,3 → Macro-F1 0,292, 1 → 0,364, 3 → 0,374, 10 → 0,300).
 Im Spiel wird die Aktion **aus der Softmax-Verteilung gezogen** (Temperatur 1), nicht die wahrscheinlichste genommen –
 sonst würde der Bot nie schießen, denn „Feuer“ ist fast nie die häufigste Aktion.
 
@@ -213,7 +213,8 @@ kosten aber zu viel Genauigkeit bei den übrigen Aktionen.
 | 75 % | 7,0 | 0,361 ± 0,024 | 0,634 |
 | 100 % | 9,0 | 0,374 ± 0,032 | 0,632 |
 
-Die Kurve steigt bis zum Schluss und flacht noch nicht ab: **Mehr menschliche Partien würden den Spiegel weiter verbessern.**
+Die Kurve steigt bis zum Schluss, der Zuwachs wird aber kleiner (+0,038 / +0,016 / +0,013; der letzte Schritt liegt innerhalb der
+Streuung): **Mehr menschliche Partien dürften den Spiegel weiter verbessern, eher in kleinen Schritten.**
 Das ist der wirksamste nächste Schritt; mehr Bot-Daten helfen dagegen nicht (Ablation).
 
 **Elite = gewichtetes Imitationslernen aus Selbstspiel.** Start ist der Spiegel, dann in jeder Runde:
@@ -233,7 +234,8 @@ Das ist der wirksamste nächste Schritt; mehr Bot-Daten helfen dagegen nicht (Ab
 
 ### 5. Evaluation (`05_evaluation.ipynb`, `tankml/evaluate.py`, `tankml/metrics.py`, `tankml/elo.py`)
 
-**Spiegel auf 3 unbekannten Testpartien** (`models/mirror_metrics.json`) und zum Vergleich die Kreuzvalidierung:
+**Spiegel auf 3 unbekannten Testpartien** (`models/mirror_metrics.json`) und zum Vergleich die Kreuzvalidierung. Mit nur 3 Testpartien
+(751 Züge) ist der Testwert unsicher; dass er über dem CV-Wert liegt, ist Zufall der Partienauswahl, keine echte Verbesserung.
 
 | Kennzahl | Test (3 Partien) | CV (5 Folds, zur Auswahl genutzt) |
 |---|---|---|
@@ -256,11 +258,12 @@ F1 Drehen/Fahren/Feuern bewerten die drei Teilentscheidungen einzeln.
 Abwägung: Das frühere Modell ohne Klassengewichte erreichte ~0,64 Genauigkeit, sagte aber nie „Feuern“ voraus (F1 Feuern 0,
 Macro-F1 ~0,30) und schoss im Spiel nur, weil aus der Verteilung gezogen wird. Mit halben Klassengewichten sinkt die Genauigkeit
 etwas, dafür steigen Macro-F1 (0,403) und F1 Feuern (0,352) deutlich, und der Bot liegt weit über der Basislinie (0,292).
-Im Bench gewinnt der getunte Spiegel 24 % der Duelle gegen den Soldaten (vorher 6 %). Genauigkeit allein täuscht bei unbalancierten Klassen.
+Im Selbstspiel-Bench erreicht der getunte Spiegel gegen den Soldaten eine Punktquote von 24 % (Sieg = 1, Unentschieden = ½; vorher 6 %);
+echte Siege sind seltener (Turnier unten: 1 von 20 Duellen). Genauigkeit allein täuscht bei unbalancierten Klassen.
 
 **Elite:** Turnier aller Stufen gegeneinander, Siegquoten mit 95-%-Konfidenzintervall (Wilson), Verlauf je Trainingsrunde (`models/elite_history.csv`).
 
-Verlauf des letzten Trainings (`models/elite_history.csv`, je 80 Bench-Partien):
+Verlauf des letzten Trainings (`models/elite_history.csv`, je 80 Bench-Partien; Werte = Punktquote, Sieg = 1, Unentschieden = ½):
 
 | Runde | gegen Soldat | gegen Spiegel | K/D | Schüsse/Partie | Strecke/Partie | Gate |
 |---|---|---|---|---|---|---|
@@ -269,7 +272,8 @@ Verlauf des letzten Trainings (`models/elite_history.csv`, je 80 Bench-Partien):
 | 9 | 18 % | 51 % | 0,20 | 41 | 4901 px | **übernommen** |
 | 10 | 13 % | 39 % | 0,11 | 35 | 4955 px | verworfen |
 
-**Abgleich mit Phase 1 (Elite):** Das Ziel „Elite schlägt den Spiegel“ ist **nicht erreicht**. Runde 9 kam nur knapp durch das
+**Abgleich mit Phase 1 (Elite):** Beide Teilziele sind **nicht erreicht**: „≥ 60 % gegen den Soldaten“ (Turnier: 0 von 20 Siegen) und
+„Elite schlägt den Spiegel“. Runde 9 kam nur knapp durch das
 Gate (Punktzahl 34,4 % gegen 33,8 %), im unabhängigen Turnier (unten) liegt der Elite sogar unter dem Spiegel. Die Übernahme war
 also Rauschen der 80 Bench-Partien. Ursachen: Der getunte Spiegel ist ein viel stärkerer Startpunkt als früher, und
 Abschuss-gewichtete Züge aus Selbstspiel enthalten wenig Signal (K/D unter 0,25). Nächste Schritte: strengeres Gate
@@ -278,7 +282,7 @@ Abschuss-gewichtete Züge aus Selbstspiel enthalten wenig Signal (K/D unter 0,25
 **ELO** (`models/elo.csv`): Bradley-Terry-Modell über Rookie, Soldat, Adaptiv, Spiegel, Elite und alle `elite_round_*`;
 Soldat = 1000, ein virtuelles Unentschieden gegen den Soldaten stabilisiert die Schätzung, 95-%-Intervalle per Bootstrap.
 
-Ergebnis (`python ml/scripts/evaluate.py --seeds 10`, je Paar 20 Duelle à 60 s):
+Ergebnis (`python ml/scripts/evaluate.py --seeds 10 --seconds 60`, je Paar 20 Duelle à 60 s):
 
 | Stufe | ELO | 95-%-Intervall |
 |---|---|---|
@@ -412,7 +416,7 @@ der Client interpoliert ca. 70 ms in der Vergangenheit. Alle Spielwerte stehen i
 
 ```bash
 npm test          # Spiel: Integrationstest mit simulierten Spielern + Unit-Tests
-npm run ml:test   # Python-Teil (braucht ml/.venv)
+npm run ml:test   # Python-Teil (braucht ml/.venv; Windows: ml\.venv\Scripts\python -m pytest ml/tests)
 npm run bench     # Inferenzzeit der Bots
 ```
 

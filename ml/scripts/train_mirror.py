@@ -86,7 +86,8 @@ def main(argv=None):
         test_matches = sorted(split_by_match(clean(owner), seed=args.seed)[2]['match'].unique())
         dev = owner[~owner['match'].isin(test_matches)]
         dev_aug = aug[~aug['match'].isin(test_matches)] if aug is not None else None
-        cv_kw = dict(df_bots=bots, bot_weight=args.bot_weight, k=args.k, min_rows=args.min_rows, seed=args.seed)
+        cv_bots = bots[~bots['match'].isin(test_matches)] if bots is not None else None   # Testpartien nie im CV
+        cv_kw = dict(df_bots=cv_bots, bot_weight=args.bot_weight, k=args.k, min_rows=args.min_rows, seed=args.seed)
         params = dict(base_params)
         cv = None
         if args.tune:

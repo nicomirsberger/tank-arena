@@ -136,14 +136,14 @@
   }
 
   function roundsCard(p) {
-    const c = card('Elite: Siegquote je Runde', 'Jede Runde lernt der Elite aus seinen eigenen Partien. Gemessen auf denselben 40 Testpartien je Gegner; nicht übernommene Runden sind hohl markiert.');
+    const c = card('Elite: Punktquote je Runde', 'Jede Runde lernt der Elite aus seinen eigenen Partien. Gemessen auf denselben 40 Testpartien je Gegner (Sieg = 1, Unentschieden = ½); nicht übernommene Runden sind hohl markiert.');
     const rounds = p.eliteRounds.filter((r) => isNum(r.round));
     const pts = (key) => rounds.filter((r) => isNum(r[key])).map((r) => ({ x: r.round, y: r[key], hollow: r.accepted === false }));
     const series = [
       { name: 'gegen Soldat', color: '#a66bff', points: pts('vsSoldier') },
       { name: 'gegen Spiegel', color: '#22d3ee', dashed: true, points: pts('vsMirror') },
     ];
-    c.appendChild(lineChart({ title: 'Siegquote je Runde', series, xTitle: 'Runde', yTitle: 'Siegquote', yMin: 0, refLine: (p.criteria || {}).eliteTarget }));
+    c.appendChild(lineChart({ title: 'Punktquote je Runde', series, xTitle: 'Runde', yTitle: 'Punktquote', yMin: 0, refLine: (p.criteria || {}).eliteTarget }));
     c.appendChild(legend(series));
     const rejected = rounds.filter((r) => r.accepted === false).map((r) => r.round);
     if (rejected.length) c.appendChild(html('p', 'chart-note', `Nicht übernommen: Runde ${rejected.join(', ')}`));

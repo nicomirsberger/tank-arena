@@ -34,8 +34,8 @@ ACTION_LABELS = [_label(i) for i in range(ACTION_COUNT)]
 SEED = 0   # Zufallsstartwert für Netz-Initialisierung, Aufteilung und Selbstspiel
 
 # Mirror-MLP. alpha: L2-Regularisierung – ohne sie lernt das Netz die Trainingspartien auswendig und rät auf neuen
-# Partien schlechter als „immer vor“ (Kreuzvalidierung über die eigenen Partien: alpha 0.0001 -> 25 %, 1 -> 31 %,
-# 3 -> 35 % Genauigkeit bei 32 % Basislinie). class_weight_power p: jede Zeile bekommt zusätzlich das Gewicht
+# Partien schlechter (Hyperparameter-Suche, (64, 64), p 0,5: alpha 0,3 -> CV-Macro-F1 0,292, 1 -> 0,364, 3 -> 0,374,
+# 10 -> 0,300). class_weight_power p: jede Zeile bekommt zusätzlich das Gewicht
 # (n / (k * n_c))^p – 0 = keine Klassengewichte, 1 = voll balanciert (seltene Aktionen wie Feuern zählen mehr).
 # Werte aus der Hyperparameter-Suche (train_mirror.py --tune, 36 Kombinationen, 5-fache CV ohne die Testpartien):
 # beste Kombination alpha 3, (64, 64), p 0,5 mit CV-Macro-F1 0,374; mit p 0 höchstens 0,331 (models/mirror_tuning.csv).
