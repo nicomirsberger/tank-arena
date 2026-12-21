@@ -102,3 +102,12 @@ test('Brain-Payload: Adaptiv-Bot nach Wechsel auf Spiegel liefert Einträge', ()
   assert.strictEqual(br[0][3], 'Adaptiv: Spiegel');
   assert.ok(br[0][4].length >= 1);
 });
+
+test('Inferenz-Benchmark: Smoke-Test liefert parsebares JSON', () => {
+  const script = path.join(__dirname, '../../server/bench/inference.js');
+  const out = JSON.parse(execFileSync(process.execPath, [script, '--decisions', '50', '--json'], { encoding: 'utf8' }));
+  assert.strictEqual(out.decisions, 50);
+  assert.strictEqual(out.budgetMs, 100);
+  assert.ok(out.policies.rules.meanUs > 0);
+  assert.ok(out.featuresMeanUs > 0);
+});
