@@ -12,7 +12,7 @@ The owner must, for a school assignment:
 - add computer tanks that **learn from data and get better**,
 - run that work through the **CRISP-DM** phases (Business Understanding, Data Understanding,
   Data Preparation, Modeling, Evaluation, Deployment),
-- do **all data and machine-learning work in Python** (teacher requirement); the game,
+- do **all data and machine-learning work in Python** (project requirement); the game,
   website and everything else may stay JavaScript,
 - keep the **code base modular**.
 
@@ -21,7 +21,7 @@ They also want the game expanded creatively and **difficulty levels** to play ag
 
 Success: the owner can play solo against bots at five levels, record their play, run the
 Python notebooks phase by phase, produce a "Mirror" bot that plays like them and an "Elite"
-bot that beats it, and show the improvement to their teacher on a progress page.
+bot that beats it, and show the improvement on a progress page.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -67,8 +67,8 @@ bot that beats it, and show the improvement to their teacher on a progress page.
 
 ### 4.2 Tech split (chosen by owner: **Python for data/ML, JS for game**)
 - **1. Python notebooks + package for data/ML; exported JSON weights run in Node.** Chosen
-  (teacher requires Python for data and ML).
-- 2. All JavaScript (TensorFlow.js). Rejected: violates the teacher requirement.
+  (the project requires Python for data and ML).
+- 2. All JavaScript (TensorFlow.js). Rejected: violates the Python requirement.
 - 3. Python with decision trees. Rejected: can't be refined by self-play, breaks the A→B story.
 
 ### 4.3 Where features are computed (builder decision, my call)
