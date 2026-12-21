@@ -63,6 +63,24 @@ print(f'{len(recs)} Partien, {len(df)} Samples, davon {len(owner_df)} vom Besitz
 '''
 
 
+# Rechenintensive Auswertungen (Hyperparameter-Suche, Ablation, Lernkurve, ELO-Turnier, Generalisierung) lesen
+# vorhandene Ergebnisdateien aus MODELS_DIR, statt alles neu zu rechnen.
+RECOMPUTE_PARAM = '''\
+# False: vorhandene Ergebnisdateien in MODELS_DIR (z. B. mirror_tuning.csv, ablation.csv, elo.csv) lesen;
+# True: neu berechnen (kann ohne QUICK lange dauern)
+RECOMPUTE = os.environ.get('TANKML_RECOMPUTE') == '1'
+
+
+def cached_csv(name):
+    """Gespeichertes Ergebnis aus MODELS_DIR oder None (bei RECOMPUTE immer None)."""
+    path = MODELS_DIR / name
+    if path.is_file() and not RECOMPUTE:
+        print(f'Gelesen aus {path} (zum Neuberechnen RECOMPUTE = True setzen).')
+        return pd.read_csv(path)
+    return None
+'''
+
+
 def head(title, intro):
     return new_markdown_cell(f'{title}\n\n{intro}')
 
@@ -82,6 +100,8 @@ def standard_start(title, intro, with_data=True, extra_params=''):
 
 
 def save(name, cells):
+    for i, cell in enumerate(cells):   # feste Zell-IDs: erneutes Erzeugen ändert nur, was sich wirklich geändert hat
+        cell['id'] = f'{name.split("_")[0]}-{i:03d}'
     nb = new_notebook(cells=cells)
     nb.metadata['kernelspec'] = {'display_name': 'Python 3', 'language': 'python', 'name': 'python3'}
     nb.metadata['language_info'] = {'name': 'python'}
@@ -119,7 +139,8 @@ simuliert nur und führt am Ende die fertigen Gewichte aus.
 | Elite | Er gewinnt mindestens **60 %** der Duelle gegen den **Soldaten** und mindestens **60 %** gegen den **Mirror**. |
 
 Das sind **Ziele, keine harten Grenzen**: Wenn wir sie verfehlen, ist das ein Ergebnis, das wir ehrlich berichten und erklären,
-kein Grund, die Auswertung zu ändern. Zum Vergleich: Es gibt 18 Aktionen, reines Raten liefe auf etwa 5 % hinaus, und "immer die häufigste Aktion"
+kein Grund, die Auswertung zu ändern. Beim Mirror berichten wir **zusätzlich den Macro-F1** (jede Aktion zählt gleich), weil die Genauigkeit bei
+ungleich verteilten Aktionen täuschen kann, und beim Elite eine **ELO-Zahl** gegen einen festen Pool aller Stufen. Zum Vergleich: Es gibt 18 Aktionen, reines Raten liefe auf etwa 5 % hinaus, und "immer die häufigste Aktion"
 (die Basislinie, siehe Notebook 04) ist die eigentliche Messlatte für den Mirror.'''),
         new_markdown_cell('''\
 ## Rahmenbedingungen
@@ -137,9 +158,9 @@ kein Grund, die Auswertung zu ändern. Zum Vergleich: Es gibt 18 Aktionen, reine
 | 01 | Geschäftsverständnis | Ziele und Kriterien (dieses Notebook) |
 | 02 | Datenverständnis | Überblick und Qualität der Aufnahmen |
 | 03 | Datenaufbereitung | sauberer Trainings-, Validierungs- und Testdatensatz |
-| 04 | Modellierung | Mirror-Modell (Training) und Elite-Modell (Lernen aus Selbstspiel) |
-| 05 | Evaluation | Genauigkeit, Turnier, Abgleich mit den Kriterien, `progress.json` |
-| 06 | Bereitstellung | Export, Prüfung, Einsatz im Spiel |
+| 04 | Modellierung | Mirror (Training, Kennzahlen wie Macro-F1, Kreuzvalidierung, Hyperparameter-Suche, Ablation, Lernkurve) und Elite (Lernen aus Selbstspiel) |
+| 05 | Evaluation | Kennzahlen, Turnier, ELO, Generalisierung, Abgleich mit den Kriterien, `progress.json` |
+| 06 | Bereitstellung | Export (inkl. Hyperparameter), Prüfung, Inferenzzeit, Einsatz im Spiel |
 
 Der Ablauf ist ein Kreislauf: Ergebnisse aus der Evaluation führen oft zurück zur Datenaufbereitung (z. B. mehr spielen, anders bereinigen).'''),
         new_markdown_cell('## Datenquellen\n\n'
@@ -348,7 +369,7 @@ def nb04():
                        'durch Lernen aus den eigenen Partien (Selbstspiel). Beide Modelle werden in `MODELS_DIR` gespeichert.',
                        extra_params=(
                            "# True: eine vorhandene models/elite.json (z. B. aus einem langen Lauf mit train_elite.py) darf ersetzt werden\n"
-                           "OVERWRITE_ELITE = False\n"))
+                           "OVERWRITE_ELITE = False\n" + RECOMPUTE_PARAM))
     c += [
         new_markdown_cell('## Datensatz\n\nDerselbe Aufbau wie in Notebook 03, standardmäßig mit den gespiegelten Partien (`MIRROR = True`).'),
         new_code_cell('''\
@@ -373,48 +394,297 @@ from tankml.model import baseline_majority
 base = baseline_majority(ds.y_train, ds.y_test)
 print(f'Basislinie (immer die häufigste Aktion): {base:.1%} Genauigkeit auf den Testpartien')'''),
         new_markdown_cell('## Mirror trainieren (MLP)\n\n'
-                          'Das Modell ist ein **MLP** (mehrschichtiges Perzeptron) mit zwei versteckten Schichten zu je 64 Neuronen und ReLU-Aktivierung; '
-                          'die Ausgabeschicht hat eine Wahrscheinlichkeit pro Aktion (Softmax). Die Gewichte werden durch Gradientenabstieg so angepasst, dass '
-                          'der Fehler (Kreuzentropie) sinkt. Der Parameter `max_iter` ist die Zahl der Durchläufe (Epochen) durch die Daten.\n\n'
+                          'Das Modell ist ein **MLP** (mehrschichtiges Perzeptron) mit ReLU-Aktivierung in den versteckten Schichten; '
+                          'die Ausgabeschicht hat eine Wahrscheinlichkeit pro Aktion (Softmax). Die Gewichte werden durch Gradientenabstieg (Adam) so angepasst, dass '
+                          'der Fehler (Kreuzentropie) sinkt. `max_iter` ist die Zahl der Durchläufe (Epochen) durch die Daten.\n\n'
+                          '**Alle Hyperparameter stehen zentral in `tankml/config.py`** (`MLP_PARAMS`, `SEED`) und werden beim Export als '
+                          '`meta.hyperparams` ins Modell geschrieben. So ist jedes Modell reproduzierbar: Man sieht genau, mit welchen Werten es entstand.\n\n'
                           '**Regularisierung (`alpha`):** Ein Strafterm für große Gewichte. Ohne ihn lernt das Netz die wenigen Trainingspartien auswendig '
-                          'und rät auf neuen Partien schlechter als „immer vor“. In einer Kreuzvalidierung (jede eigene Partie einmal zurückgehalten) '
-                          'stieg die Genauigkeit von 25 % (alpha = 0,0001) auf 35 % (alpha = 3); mit den zuletzt gedrückten Tasten als Merkmal '
-                          '(`prev_*`) auf über 50 %.'),
+                          'und rät auf neuen Partien schlechter als „immer vor“. Welcher Wert am besten ist, klärt weiter unten die **Hyperparameter-Suche**.'),
         new_code_cell('''\
 from tankml.model import evaluate_classifier, train_mlp
 
-hidden = (16,) if QUICK else (64, 64)
-max_iter = 20 if QUICK else 200
-clf = train_mlp(ds, hidden=hidden, max_iter=max_iter, seed=0)   # alpha = 3 (Standard)
+PARAMS_MLP = dict(config.MLP_PARAMS)
+if QUICK:
+    PARAMS_MLP.update(hidden=(16,), max_iter=20)
+print('Hyperparameter (aus tankml/config.py):', PARAMS_MLP, ' Seed:', config.SEED)
+clf = train_mlp(ds, params=PARAMS_MLP, seed=config.SEED)
 val = evaluate_classifier(clf, ds.X_val, ds.y_val)
 test = evaluate_classifier(clf, ds.X_test, ds.y_test)
 print(f'Genauigkeit Validierung: {val["accuracy"]:.1%}')
 print(f'Genauigkeit Test       : {test["accuracy"]:.1%}   (Top-3: {test["top3"]:.1%}, Basislinie: {base:.1%})')'''),
-        new_markdown_cell('### Lernkurve\n\nDer Trainingsfehler sollte mit jeder Epoche sinken. Flacht die Kurve ab, bringt längeres Training nichts mehr.'),
+        new_markdown_cell('### Verlustkurve\n\nDer Trainingsfehler sollte mit jeder Epoche sinken. Flacht die Kurve ab, bringt längeres Training nichts mehr. '
+                          '(Nicht zu verwechseln mit der **Lernkurve** weiter unten: Die zeigt die Qualität in Abhängigkeit von der *Datenmenge*.)'),
         new_code_cell('''\
 fig, ax = plt.subplots(figsize=(7, 3.8))
 ax.plot(range(1, len(clf.loss_curve_) + 1), clf.loss_curve_)
-ax.set_title('Lernkurve des Mirror-Modells')
+ax.set_title('Verlustkurve des Mirror-Modells')
 ax.set_xlabel('Epoche')
 ax.set_ylabel('Trainingsfehler (Kreuzentropie)')
 plt.show()'''),
+        new_markdown_cell('''\
+## Kennzahlen: mehr als Genauigkeit
+
+Die Genauigkeit allein täuscht: Die Aktionen sind sehr ungleich verteilt („vor“ ist häufig, Feuern selten). Ein Modell, das nie schießt,
+kann trotzdem eine ordentliche Genauigkeit haben. Darum berichten wir für jede Aktion $c$:
+
+* **Precision** $P_c = \\frac{TP_c}{TP_c + FP_c}$ – wenn das Modell $c$ sagt, wie oft stimmt es?
+* **Recall** $R_c = \\frac{TP_c}{TP_c + FN_c}$ – wie viele echte $c$ findet es?
+* **F1** $F1_c = \\frac{2 P_c R_c}{P_c + R_c}$ – harmonisches Mittel, nur hoch, wenn beides hoch ist.
+
+Zusammengefasst über alle Aktionen:
+
+| Kennzahl | Bedeutung |
+|---|---|
+| **Macro-F1** | Mittel der F1-Werte, jede Aktion zählt gleich (Hauptkennzahl; seltene Aktionen wie Feuern zählen voll) |
+| Weighted-F1 | Mittel der F1-Werte, gewichtet mit der Häufigkeit der Aktion |
+| Balanced Accuracy | Mittel des Recalls je Aktion |
+| Log-Loss | Wie gut sind die *Wahrscheinlichkeiten*? Kleiner ist besser; bestraft sichere Fehler stark |
+| Top-3 | Richtige Aktion unter den drei wahrscheinlichsten |
+| F1 Drehen / Fahren / Feuern | Eine Aktion besteht aus drei Teilentscheidungen (Aktion = Drehen·6 + Fahren·2 + Feuer). Drehen und Fahren als Macro-F1 über ihre 3 Werte, Feuern als F1 der Klasse „Feuer“ |
+
+Alle Werte werden mit `labels=range(18)` und `zero_division=0` berechnet (`tankml/metrics.py`).
+Zum Vergleich steht daneben die **Basislinie** „immer die häufigste Aktion“.'''),
+        new_code_cell('''\
+from tankml.metrics import classification_metrics, flat_scalars, full_proba, to_json
+
+m_test = classification_metrics(ds.y_test, clf.predict_proba(ds.X_test), clf.classes_)
+majority = int(pd.Series(ds.y_train).mode()[0])
+m_base = classification_metrics(ds.y_test, np.eye(config.ACTION_COUNT)[[majority] * len(ds.y_test)], range(config.ACTION_COUNT))
+print(f'Testpartien: {len(ds.y_test)} Zeilen. Macro-F1 {m_test["macro_f1"]:.3f} (Basislinie {m_base["macro_f1"]:.3f}), '
+      f'F1 Feuern {flat_scalars(m_test)["fire_f1"]:.3f}')'''),
+        new_markdown_cell('''\
+## Kreuzvalidierung nach Partie
+
+Eine einzige Aufteilung ist Glückssache: Eine Partie kann über ein Drittel aller Zeilen haben, und ob sie zufällig im Test landet,
+verschiebt jede Kennzahl stark. Deshalb **k-fache Kreuzvalidierung nach Partie** (`tankml/cv.py`, `GroupKFold`): Jede Partie ist genau
+einmal Testpartie, nie liegt eine Partie gleichzeitig in Training und Test. Gespiegelte Zeilen kommen nur zu den Trainingspartien des
+Folds, der Skalierer wird je Fold neu aus den Trainingsdaten berechnet. Sehr kleine Partien (< `MIN_ROWS` Zeilen) sind nie Testpartie.
+
+**Wichtig:** Die endgültigen Testpartien von oben bleiben auch hier draußen – sonst hätte die spätere Modellauswahl (Hyperparameter-Suche,
+Ablation) die Testdaten schon „gesehen“, und die Testkennzahlen wären geschönt. Berichtet wird **Mittelwert ± Standardabweichung** über die Folds.'''),
+        new_code_cell('''\
+from tankml.cv import cross_validate, summarize
+from tankml.prepare import clean, split_by_match
+
+test_matches = sorted(split_by_match(clean(owner_df), seed=config.SEED)[2]['match'].unique())
+dev = owner_df[~owner_df['match'].isin(test_matches)]
+dev_aug = aug_df[~aug_df['match'].isin(test_matches)] if aug_df is not None else None
+dev_bots = bots_df if (WITH_BOTS and len(bots_df)) else None
+K, MIN_ROWS = (2, 20) if QUICK else (5, 50)
+CV_KW = dict(df_bots=dev_bots, bot_weight=0.3, k=K, min_rows=MIN_ROWS, seed=config.SEED)
+print(f'Entwicklungsdaten: {dev["match"].nunique()} Partien (ohne die {len(test_matches)} Testpartien), {K} Folds')
+try:
+    cv_df = cross_validate(dev, dev_aug, params=PARAMS_MLP, **CV_KW)
+    cv = summarize(cv_df)
+    display(cv_df[['fold', 'n_test', 'n_train', 'accuracy', 'macro_f1', 'fire_f1', 'log_loss']].round(3))
+except ValueError as err:
+    cv_df, cv = None, None
+    print('Kreuzvalidierung nicht möglich:', err)'''),
+        new_markdown_cell('### Kennzahlen-Tabelle\n\nTest = die zurückgehaltenen Testpartien (ein Wert), CV = Mittel ± Standardabweichung über die Folds. '
+                          'Die Standardabweichung zeigt, wie stark das Ergebnis von der Auswahl der Partien abhängt.'),
+        new_code_cell('''\
+TABLE = [('Genauigkeit', 'accuracy'), ('Balanced Accuracy', 'balanced_accuracy'), ('Macro-F1', 'macro_f1'),
+         ('Weighted-F1', 'weighted_f1'), ('F1 Drehen', 'turn_f1'), ('F1 Fahren', 'move_f1'), ('F1 Feuern', 'fire_f1'),
+         ('Log-Loss', 'log_loss'), ('Top-3', 'top3')]
+flat, flat_base = flat_scalars(m_test), flat_scalars(m_base)
+metrics_table = pd.DataFrame([{
+    'Kennzahl': label, 'Test': flat[key],
+    'CV Mittel ± Std': f'{cv[key][0]:.3f} ± {cv[key][1]:.3f}' if cv else '–',
+    'Basislinie (Test)': flat_base[key] if key != 'log_loss' else np.nan,
+} for label, key in TABLE]).set_index('Kennzahl')
+display(metrics_table.round(3))'''),
+        new_markdown_cell('### Precision, Recall und F1 je Aktion\n\nWelche Aktionen erkennt das Modell, welche nicht? '
+                          'Aktionen mit wenig Testzeilen (Support) haben unsichere Werte.'),
+        new_code_cell('''\
+per_class = m_test['per_class']
+display(per_class.set_index('label')[['precision', 'recall', 'f1', 'support']].round(3))
+fig, ax = plt.subplots(figsize=(12, 4))
+x = np.arange(config.ACTION_COUNT)
+for k, (col, color) in enumerate((('precision', '#1f77b4'), ('recall', '#ff7f0e'), ('f1', '#2ca02c'))):
+    ax.bar(x + (k - 1) * 0.27, per_class[col], 0.27, label=col.capitalize() if col != 'f1' else 'F1', color=color)
+ax.set_xticks(x)
+ax.set_xticklabels(config.ACTION_LABELS, rotation=60, ha='right', fontsize=8)
+ax.set_ylim(0, 1)
+ax.set_ylabel('Wert')
+ax.set_title('Precision, Recall und F1 je Aktion (Testpartien)')
+ax.legend()
+plt.tight_layout()
+plt.show()'''),
+        new_markdown_cell('### F1 je Teilaufgabe: Drehen, Fahren, Feuern\n\n'
+                          'Oft ist nur eine Teilentscheidung falsch (z. B. richtig gefahren, aber nicht geschossen). '
+                          'Die Zerlegung zeigt, *woran* es liegt.'),
+        new_code_cell('''\
+SUB_LABELS = {'turn': ('Drehen', ['keine', 'links', 'rechts']), 'move': ('Fahren', ['keine', 'vor', 'zurück']),
+              'fire': ('Feuern', ['nein', 'ja'])}
+fig, axes = plt.subplots(1, 3, figsize=(11, 3.4), sharey=True)
+for ax, (key, (title, labels)) in zip(axes, SUB_LABELS.items()):
+    f1s = m_test['sub'][key]['f1']
+    ax.bar(labels, f1s, color='#2ca02c')
+    ax.set_title(f'{title} (Genauigkeit {m_test["sub"][key]["accuracy"]:.0%})')
+    ax.set_ylim(0, 1)
+axes[0].set_ylabel('F1')
+plt.tight_layout()
+plt.show()'''),
+        new_markdown_cell('### Konfusionsmatrix (normiert)\n\nJede Zeile (tatsächliche Aktion) ist auf 1 normiert: Die Diagonale ist der Recall je Aktion, '
+                          'die übrigen Felder zeigen, womit verwechselt wird.'),
+        new_code_cell('''\
+conf = m_test['confusion']
+anteil = conf / np.maximum(conf.sum(axis=1, keepdims=True), 1)
+fig, ax = plt.subplots(figsize=(8, 7))
+im = ax.imshow(anteil, cmap='Blues', vmin=0, vmax=1)
+ax.set_xticks(range(config.ACTION_COUNT))
+ax.set_yticks(range(config.ACTION_COUNT))
+ax.set_xticklabels(config.ACTION_LABELS, rotation=90, fontsize=7)
+ax.set_yticklabels(config.ACTION_LABELS, fontsize=7)
+ax.set_title('Konfusionsmatrix des Mirror (Testpartien, je Zeile normiert)')
+ax.set_xlabel('vorhergesagte Aktion')
+ax.set_ylabel('tatsächliche Aktion')
+fig.colorbar(im, ax=ax, label='Anteil der tatsächlichen Aktion')
+plt.tight_layout()
+plt.show()'''),
         new_markdown_cell('### Mirror speichern\n\n'
                           '`export_mlp` schreibt Gewichte, Merkmalsnamen, Mittelwert und Standardabweichung in eine JSON-Datei, die das Spiel lesen kann. '
-                          'Die Kennzahlen kommen in die Metadaten, damit die Fortschrittsseite sie anzeigen kann.'),
+                          'Die Kennzahlen kommen in die Metadaten, die Hyperparameter als `meta.hyperparams`. Zusätzlich entsteht `mirror_metrics.json` '
+                          '(dasselbe Format wie bei `ml/scripts/train_mirror.py`); die Fortschrittsseite liest daraus Macro-F1 und F1 Feuern.'),
         new_code_cell('''\
+import json
 from datetime import datetime, timezone
 from tankml.export import export_mlp
 
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 meta = {'name': 'mirror', 'trainedAt': datetime.now(timezone.utc).isoformat(), 'owner': OWNER_NAME,
         'samples': int(len(ds.y_train)), 'valAccuracy': val['accuracy'], 'testAccuracy': test['accuracy'],
-        'testTop3': test['top3'], 'baseline': base, 'withBots': WITH_BOTS, 'mirrored': MIRROR, 'demo': DEMO}
+        'testTop3': test['top3'], 'testMacroF1': flat['macro_f1'], 'testFireF1': flat['fire_f1'],
+        'baseline': base, 'withBots': WITH_BOTS, 'mirrored': MIRROR, 'demo': DEMO}
+if cv:
+    meta.update(cvMacroF1=cv['macro_f1'][0], cvMacroF1Std=cv['macro_f1'][1], cvAccuracy=cv['accuracy'][0])
 if (MODELS_DIR / 'mirror.json').is_file():
     print('Hinweis: Eine vorhandene mirror.json wird durch das neu trainierte Modell ersetzt.')
 mirror = export_mlp(clf, ds.features, ds.mean, ds.std, MODELS_DIR / 'mirror.json', meta,
                     features_version=recs[0].header.get('featuresVersion', 1))
+hp = clf.hyperparams_
+mirror_metrics = {'test': to_json(m_test), 'cv': {k: list(v) for k, v in cv.items()} if cv else None, 'baseline': base,
+                  'cv_used_for_selection': False, 'test_matches': test_matches,
+                  'params': {**hp, 'hidden': list(hp['hidden'])}, 'k': K if cv else None}
+(MODELS_DIR / 'mirror_metrics.json').write_text(json.dumps(mirror_metrics, indent=1, ensure_ascii=False), encoding='utf-8')
 n_weights = sum(np.asarray(L['W']).size + len(L['b']) for L in mirror['layers'])
-print(f'Gespeichert: {MODELS_DIR / "mirror.json"}  ({len(mirror["features"])} Merkmale, {n_weights} Gewichte)')'''),
+print(f'Gespeichert: {MODELS_DIR / "mirror.json"}  ({len(mirror["features"])} Merkmale, {n_weights} Gewichte)')
+print('meta.hyperparams:', mirror['meta']['hyperparams'])'''),
+        new_markdown_cell('''\
+## Hyperparameter-Suche
+
+Welche Netzgröße, welche Regularisierung und wie viel Klassengewichtung sind am besten? Jede Kombination wird per
+**Kreuzvalidierung nach Partie** bewertet (ohne die Testpartien), sortiert nach **CV-Macro-F1**. Die volle Suche macht
+`python ml/scripts/train_mirror.py --tune --cv` (36 Kombinationen, Ergebnis `models/mirror_tuning.csv`); liegt diese Datei vor, liest das
+Notebook sie, sonst rechnet es ein kleines Gitter.
+
+Ehrlich bleiben: Der CV-Wert der *besten* Kombination ist leicht optimistisch, weil mit ihm ausgewählt wurde.
+Unabhängig sind dann nur die Kennzahlen auf den Testpartien.'''),
+        new_code_cell('''\
+from tankml.cv import grid_search
+
+tuning = cached_csv('mirror_tuning.csv')
+if tuning is None:
+    GRID = ({'alpha': [1.0, 3.0], 'hidden': [(8,), (16,)]} if QUICK
+            else {'alpha': [1.0, 3.0], 'hidden': [(32,), (64, 64)], 'class_weight_power': [0.0, 0.5]})
+    print(f'Kleine Suche: {GRID} (volle Suche: train_mirror.py --tune)')
+    try:
+        tuning = grid_search(dev, dev_aug, GRID, params=PARAMS_MLP, **CV_KW).drop(columns=['params', 'summary'])
+    except ValueError as err:
+        print('Suche nicht möglich:', err)
+if tuning is not None:
+    print(f'{len(tuning)} Kombinationen; die 5 besten nach CV-Macro-F1:')
+    display(tuning.sort_values('macro_f1_mean', ascending=False).head(5).round(3).reset_index(drop=True))'''),
+        new_markdown_cell('''\
+## Ablation: Was bringt welche Zutat?
+
+In einer **Ablationsstudie** schaltet man Bausteine einzeln an oder ab und misst die Wirkung – hier jeweils per CV-Macro-F1
+auf echten, ungespiegelten Menschen-Partien:
+
+| Variante | Beschreibung |
+|---|---|
+| `none` | ohne Datenanreicherung |
+| `mirror` | mit Spiegel-Augmentation (links/rechts, oben/unten, 180°) |
+| `soldier_0.1` / `soldier_0.3` | Spiegelung + Soldat-Bot-Daten mit Gewicht 0,1 bzw. 0,3 |
+| `class_weights` | Spiegelung + Klassengewichte (seltene Aktionen zählen mehr) |
+
+Eine Zutat lohnt sich nur, wenn ihr Balken **über die Fehlerbalken** (± Standardabweichung) der Vergleichsvariante hinausragt.
+Die volle Studie macht `python ml/scripts/ablation.py` (Ergebnis `models/ablation.csv`). Den Vergleich der Bots im Spiel
+(Mirror gegen Regel-Bots und Adaptiv) übernimmt das ELO-Turnier in Notebook 05.'''),
+        new_code_cell('''\
+ABLATION_LABELS = {'none': 'ohne Augmentation', 'mirror': 'Spiegelung', 'soldier_0.1': 'Spiegelung + Soldat 0,1',
+                   'soldier_0.3': 'Spiegelung + Soldat 0,3', 'class_weights': 'Spiegelung + Klassengewichte'}
+ablation = cached_csv('ablation.csv')
+if ablation is None:
+    variants = [('none', None, None, {})]
+    if dev_aug is not None:
+        variants += [('mirror', dev_aug, None, {}), ('class_weights', dev_aug, None, {'class_weight_power': 1.0})]
+        extra_bots = bots_df[~bots_df['match'].isin(owner_df['match'].unique())]   # Partien ohne den Besitzer
+        if len(extra_bots):
+            variants.append(('soldier_0.3', dev_aug, 0.3, {}))
+    rows = []
+    for name, aug_part, bot_w, extra in variants:
+        try:
+            s = summarize(cross_validate(dev, aug_part, df_bots=extra_bots if bot_w else None, bot_weight=bot_w or 0.0,
+                                         params={**PARAMS_MLP, **extra}, k=K, min_rows=MIN_ROWS, seed=config.SEED))
+        except ValueError as err:
+            print(f'{name}: nicht möglich ({err})')
+            continue
+        rows.append({'variant': name, 'macro_f1_mean': s['macro_f1'][0], 'macro_f1_std': s['macro_f1'][1],
+                     'accuracy_mean': s['accuracy'][0], 'balanced_accuracy_mean': s['balanced_accuracy'][0],
+                     'fire_f1_mean': s['fire_f1'][0]})
+    ablation = pd.DataFrame(rows)
+if len(ablation):
+    display(ablation.round(3))
+    fig, ax = plt.subplots(figsize=(8, 3.8))
+    names = [ABLATION_LABELS.get(v, v) for v in ablation['variant']]
+    ax.bar(names, ablation['macro_f1_mean'], yerr=ablation['macro_f1_std'], capsize=5, color='#1f77b4')
+    ax.set_ylabel('CV-Macro-F1 (Mittel ± Std)')
+    ax.set_title('Ablation: Beitrag der einzelnen Zutaten')
+    plt.xticks(rotation=20, ha='right')
+    plt.tight_layout()
+    plt.show()
+    best = ablation.loc[ablation['macro_f1_mean'].idxmax()]
+    print(f'Beste Variante: {ABLATION_LABELS.get(best["variant"], best["variant"])} '
+          f'(Macro-F1 {best["macro_f1_mean"]:.3f} ± {best["macro_f1_std"]:.3f})')'''),
+        new_markdown_cell('''\
+## Lernkurve: Lohnen sich mehr Partien?
+
+Die Testfolds bleiben fest; trainiert wird nur mit einem Teil (25 %, 50 %, 75 %, 100 %) der übrigen Partien, mehrfach mit zufälliger Auswahl.
+Steigt die Kurve am rechten Ende noch deutlich, bringen **mehr eigene Partien** voraussichtlich ein besseres Modell. Ist sie flach,
+liegt die Grenze eher bei den Merkmalen oder beim Modell. Das Streuband zeigt ± eine Standardabweichung.
+Das Ergebnis wird als `learning_curve.csv` in `MODELS_DIR` gespeichert.'''),
+        new_code_cell('''\
+from tankml.cv import learning_curve
+
+lc = cached_csv('learning_curve.csv')
+if lc is None:
+    fractions, repeats = ((0.5, 1.0), 1) if QUICK else ((0.25, 0.5, 0.75, 1.0), 2)
+    try:
+        lc = learning_curve(dev, dev_aug, fractions=fractions, repeats=repeats, params=PARAMS_MLP, **CV_KW)
+        lc.to_csv(MODELS_DIR / 'learning_curve.csv', index=False)
+    except ValueError as err:
+        print('Lernkurve nicht möglich:', err)
+if lc is not None and len(lc):
+    display(lc.round(3))
+    fig, ax = plt.subplots(figsize=(7, 3.8))
+    ax.plot(lc['n_matches'], lc['macro_f1_mean'], marker='o', label='CV-Macro-F1')
+    ax.fill_between(lc['n_matches'], lc['macro_f1_mean'] - lc['macro_f1_std'], lc['macro_f1_mean'] + lc['macro_f1_std'],
+                    alpha=0.25, label='± Standardabweichung')
+    ax.set_xlabel('Trainingspartien (Mittel je Fold)')
+    ax.set_ylabel('Macro-F1')
+    ax.set_title('Lernkurve des Mirror')
+    ax.legend()
+    plt.show()
+    if len(lc) >= 2:
+        gain = lc['macro_f1_mean'].iloc[-1] - lc['macro_f1_mean'].iloc[-2]
+        noise = lc['macro_f1_std'].iloc[-1]
+        if gain > max(0.01, noise / 2):
+            print(f'Die Kurve steigt am Ende noch (+{gain:.3f}): Mehr eigene Partien lohnen sich voraussichtlich.')
+        else:
+            print(f'Die Kurve ist am Ende flach ({gain:+.3f}, Streuung {noise:.3f}): Mehr Partien allein bringen wenig; '
+                  'eher Merkmale oder Modell verbessern.')'''),
         new_markdown_cell('''\
 ## Elite: Lernen aus den eigenen Partien
 
@@ -480,7 +750,7 @@ def on_round(r, best, row):
 with SimulatorPool(WORKERS) as pool:
     elite, _ = improve(mirror, owner_df, aug_df, pool, owner_spm, rounds=ROUNDS, matches=MATCHES,
                        seconds=SECONDS, bench=BENCH, on_round=on_round,
-                       hidden=(16,) if QUICK else (64, 64), max_iter=20 if QUICK else 200)
+                       hidden=PARAMS_MLP['hidden'], max_iter=PARAMS_MLP['max_iter'])
 (MODELS_DIR / f'{ELITE_NAME}.json').write_text(json.dumps(elite), encoding='utf-8')
 (MODELS_DIR / f'{ELITE_NAME}_history.json').write_text(json.dumps(history, indent=1), encoding='utf-8')
 print('Elite gespeichert:', MODELS_DIR / f'{ELITE_NAME}.json')'''),
@@ -502,11 +772,27 @@ ax.set_ylabel('Siegquote (Unentschieden = halb)')
 ax.set_ylim(0, 1)
 ax.legend()
 plt.show()'''),
+        new_markdown_cell('### Hyperparameter des Elite\n\n'
+                          'Auch der Elite trägt seine Hyperparameter als `meta.hyperparams` im Modell: die Netzwerte (wie beim Mirror) und unter '
+                          '`selfplay` die Werte des Lernens aus Selbstspiel (Halbwertszeit, Fenster, β, Gewichtsgrenze, Anteil der Selbstspiel-Züge, '
+                          'Runden, Partien, Testpartien). Die Voreinstellungen stehen in `tankml/config.py` (`SELFPLAY_PARAMS`). '
+                          'Wurde keine Runde übernommen, ist der Elite noch der Mirror und hat keinen `selfplay`-Teil.'),
+        new_code_cell('''\
+hp_elite = dict((elite.get('meta') or {}).get('hyperparams') or {})
+selfplay_hp = hp_elite.pop('selfplay', None)
+display(pd.Series(hp_elite, name='Netz').astype(str).to_frame())
+if selfplay_hp:
+    display(pd.Series(selfplay_hp, name='Selbstspiel').astype(str).to_frame())
+else:
+    print('Kein Kandidat übernommen: Der Elite ist noch der Mirror (keine Selbstspiel-Parameter).')'''),
         new_markdown_cell('''\
 ## Fazit
 
-Wir haben zwei Modelle gespeichert: **Mirror** (überwacht aus den Aufnahmen) und **Elite** (Lernen aus Selbstspiel). Ob sie gut genug sind, entscheidet erst die Evaluation in Notebook 05:
-die Genauigkeit auf *ungesehenen* Testpartien und die Siegquote im Turnier.'''),
+* **Mirror:** Neben der Genauigkeit stehen Macro-F1, F1 je Aktion und je Teilaufgabe sowie die Kreuzvalidierung (Mittel ± Std). Die Hyperparameter-Suche
+  und die Ablation begründen die gewählten Einstellungen, die Lernkurve sagt, ob mehr Partien lohnen.
+* **Elite:** lernt aus Selbstspiel; ob er wirklich besser wird, zeigt die ELO-Bewertung in Notebook 05.
+
+Ob die Modelle gut genug sind, entscheidet die Evaluation in Notebook 05: Kennzahlen auf *ungesehenen* Testpartien, ELO-Turnier und Generalisierung.'''),
     ]
     save('04_modeling.ipynb', c)
 
@@ -515,8 +801,10 @@ die Genauigkeit auf *ungesehenen* Testpartien und die Siegquote im Turnier.'''),
 
 def nb05():
     c = standard_start('# Phase 5: Evaluation (Bewertung)',
-                       'Wir prüfen die gespeicherten Modelle (aus Notebook 04) ehrlich: Genauigkeit auf Testpartien, '
-                       'Turnier gegen die anderen Stufen und Abgleich mit den Erfolgskriterien aus Notebook 01.')
+                       'Wir prüfen die gespeicherten Modelle (aus Notebook 04) ehrlich: Kennzahlen auf Testpartien (Genauigkeit, Macro-F1), '
+                       'Turnier gegen die anderen Stufen, **ELO-Bewertung** mit Konfidenzintervall, **Generalisierung** auf unbekannte '
+                       'Karten und Gegner und Abgleich mit den Erfolgskriterien aus Notebook 01.',
+                       extra_params=RECOMPUTE_PARAM)
     c += [
         new_markdown_cell('## Modelle laden\n\nDas Notebook bewertet die **gespeicherten JSON-Dateien**, also genau das, was später im Spiel läuft. '
                           'Dafür gibt es in `tankml.export` einen Vorwärtsdurchlauf in numpy, der das Spiel nachbildet.'),
@@ -529,7 +817,8 @@ mirror = load_exported(mirror_path)
 print('Mirror-Metadaten:', {k: mirror['meta'][k] for k in ('trainedAt', 'samples', 'testAccuracy', 'baseline') if k in mirror['meta']})'''),
         new_markdown_cell('## Mirror auf den Testpartien\n\n'
                           'Die Testpartien wurden nie zum Training benutzt (Aufteilung nach Partien, gleicher Seed wie in Notebook 04). '
-                          'Berichtet werden die Genauigkeit (richtige Aktion), die **Top-3-Genauigkeit** (richtige Aktion unter den 3 wahrscheinlichsten) und die Konfusionsmatrix.'),
+                          'Berichtet werden die Genauigkeit (richtige Aktion), die **Top-3-Genauigkeit** (richtige Aktion unter den 3 wahrscheinlichsten), '
+                          '**Macro-F1** (jede Aktion zählt gleich), **F1 Feuern** und die Konfusionsmatrix (Erklärung der Kennzahlen in Notebook 04).'),
         new_code_cell('''\
 from tankml.model import baseline_majority, evaluate_classifier
 from tankml.prepare import build_dataset
@@ -564,7 +853,15 @@ base = baseline_majority(ds.y_train, ds.y_test)
 print(f'Genauigkeit  : {res["accuracy"]:.1%}')
 print(f'Top-3        : {res["top3"]:.1%}')
 print(f'Basislinie   : {base:.1%}   (immer die häufigste Aktion)')
-print(f'Testzeilen   : {len(ds.y_test)}')'''),
+print(f'Testzeilen   : {len(ds.y_test)}')
+
+from tankml.metrics import classification_metrics, flat_scalars
+m_test = classification_metrics(ds.y_test, ExportedModel(mirror).predict_proba(ds.X_test), np.arange(config.ACTION_COUNT))
+flat = flat_scalars(m_test)
+display(pd.Series({'Genauigkeit': flat['accuracy'], 'Balanced Accuracy': flat['balanced_accuracy'],
+                   'Macro-F1': flat['macro_f1'], 'Weighted-F1': flat['weighted_f1'], 'F1 Drehen': flat['turn_f1'],
+                   'F1 Fahren': flat['move_f1'], 'F1 Feuern': flat['fire_f1'], 'Log-Loss': flat['log_loss'],
+                   'Top-3': flat['top3']}, name='Testpartien (exportiertes Modell)').round(3).to_frame())'''),
         new_code_cell('''\
 conf = res['confusion']
 anteil = conf / np.maximum(conf.sum(axis=1, keepdims=True), 1)     # je Zeile (wahre Aktion) auf 1 normiert
@@ -582,13 +879,15 @@ plt.tight_layout()
 plt.show()'''),
         new_markdown_cell('Die Diagonale zeigt richtige Vorhersagen. Typisch sind Verwechslungen zwischen ähnlichen Aktionen (z. B. "vor+Feuer" statt "vor"): '
                           'Menschen drücken Feuer oft spontan, das ist aus den Merkmalen schwer vorherzusagen. Das ist kein Fehler im Code, sondern eine echte Grenze der Daten.'),
-        new_markdown_cell('## Turnier der Stufen\n\n'
+        new_markdown_cell('## Turnier der Stufen (inkl. Adaptiv)\n\n'
                           'Jeder tritt gegen jeden an (Duelle, beide Startplätze, mehrere Seeds). Sieger eines Duells ist, wer mehr Abschüsse hat; '
                           'bei Gleichstand gilt unentschieden (zählt nicht als Sieg). Zu jeder Siegquote gehört ein **Wilson-Konfidenzintervall**: '
                           'Es zeigt, wie unsicher die Quote bei wenigen Spielen ist. Ein Intervall, das 50 % einschließt, bedeutet: kein klarer Unterschied.\n\n'
                           'Gemessen wird genau der Bot, der im Spiel antritt: Mirror und Elite ziehen ihre Aktion zufällig aus ihren Wahrscheinlichkeiten '
                           '(Temperatur 1, über die Seeds reproduzierbar). Würden sie immer die wahrscheinlichste Aktion nehmen, schössen sie nie: '
-                          'Feuern ist in keiner Lage die häufigste Aktion, kommt aber regelmäßig vor.'),
+                          'Feuern ist in keiner Lage die häufigste Aktion, kommt aber regelmäßig vor.\n\n'
+                          '**Adaptiv** nimmt teil wie im Spiel: Er startet als Soldat und wechselt je nach Spielstand die Stufe '
+                          '(er lädt Spiegel und Elite aus `MODELS_DIR`).'),
         new_code_cell('''\
 import json
 from tankml.evaluate import tournament, tournament_entrants
@@ -596,13 +895,14 @@ from tankml.sim import SimulatorPool
 
 # Jeder Bot spielt wie im Spiel: Mirror und Elite ziehen ihre Aktion zufällig (Temperatur 1, über die Seeds reproduzierbar).
 entrants, notes = tournament_entrants(MODELS_DIR, early_generation=True)
+entrants['adaptive'] = {'policy': 'level', 'level': 'adaptive'}
 for note in notes:
     print(note)
 
 SEEDS, SECONDS, WORKERS = (range(1, 3), 10, 2) if QUICK else (range(1, 11), 60, 4)
 print(f'Teilnehmer: {list(entrants)}; {len(SEEDS)} Seeds x 2 Startplätze, {SECONDS} s je Partie')
 with SimulatorPool(WORKERS) as pool:
-    table = tournament(pool, entrants, SEEDS, seconds=SECONDS)
+    table = tournament(pool, entrants, SEEDS, seconds=SECONDS, models_dir=MODELS_DIR)
 display(table.round(3))'''),
         new_code_cell('''\
 fig, ax = plt.subplots(figsize=(9, 4.2))
@@ -623,6 +923,116 @@ ax.set_ylabel('Siegquote')
 ax.legend(fontsize=7, ncol=2)
 plt.tight_layout()
 plt.show()'''),
+        new_markdown_cell('''\
+## ELO-Bewertung
+
+Siegquoten hängen davon ab, gegen wen man spielt. Eine **ELO-Zahl** fasst alle Duelle zu einer Skala zusammen: Der Unterschied
+zweier Zahlen sagt die erwartete Siegquote voraus, $P(A \\text{ schlägt } B) = 1 / (1 + 10^{(E_B - E_A)/400})$.
+Berechnet wird sie per **Bradley-Terry-Modell** (Maximum Likelihood) aus einem Turnier jeder gegen jeden; Unentschieden zählen halb,
+der **Soldat ist auf 1000 festgelegt** (Anker).
+
+Im Pool sind Rookie, Soldat, Adaptiv, Spiegel, Elite **und jede gespeicherte Trainingsrunde** `elite_round_N.json`. So misst man den
+Elite nicht nur gegen seinen direkten Vorgänger (das kann zyklisch werden: B schlägt A, C schlägt B, A schlägt C), sondern gegen einen
+festen Pool. Das **95-%-Konfidenzintervall** kommt aus einem Bootstrap: Die Partien je Paar werden 200-mal neu gezogen.
+
+Die vollständige Bewertung macht `python ml/scripts/evaluate.py` (Ergebnis `models/elo.csv`); liegt die Datei vor, liest das Notebook sie.'''),
+        new_code_cell('''\
+from tankml.elo import checkpoint_pool, elo_bootstrap, elo_progress
+
+elo = cached_csv('elo.csv')
+if elo is None:
+    pool_entrants, pool_notes = checkpoint_pool(MODELS_DIR)
+    for note in pool_notes:
+        print(note)
+    ELO_SEEDS, ELO_SECONDS = (range(1, 2), 10) if QUICK else (range(1, 5), 60)
+    print(f'ELO-Turnier: {list(pool_entrants)}; {len(ELO_SEEDS)} Seeds je Paar und Startplatz, {ELO_SECONDS} s je Partie')
+    with SimulatorPool(WORKERS) as pool:
+        elo_table = tournament(pool, pool_entrants, ELO_SEEDS, seconds=ELO_SECONDS, models_dir=MODELS_DIR)
+    elo = elo_bootstrap(elo_table, n=50 if QUICK else 200)
+    elo.to_csv(MODELS_DIR / 'elo.csv', index=False)
+elo = elo.sort_values('elo', ascending=False).reset_index(drop=True)
+display(elo.round(0))
+fig, ax = plt.subplots(figsize=(8, 0.45 * len(elo) + 1.2))
+ypos = np.arange(len(elo))[::-1]
+ax.errorbar(elo['elo'], ypos, xerr=[elo['elo'] - elo['ci_lo'], elo['ci_hi'] - elo['elo']], fmt='o', capsize=4)
+ax.axvline(1000, color='gray', linestyle='--', label='Soldat = 1000')
+ax.set_yticks(ypos)
+ax.set_yticklabels(elo['entrant'])
+ax.set_xlabel('ELO (95-%-Konfidenzintervall)')
+ax.set_title('ELO aller Teilnehmer')
+ax.legend()
+plt.tight_layout()
+plt.show()'''),
+        new_markdown_cell('### ELO-Kurve je Trainingsrunde\n\n'
+                          'Jede gespeicherte Runde des Elite bekommt eine eigene ELO-Zahl im selben Pool. Steigt die Kurve, wird der Elite '
+                          'wirklich stärker – gegen alle, nicht nur gegen seinen Vorgänger. Das Band ist das 95-%-Konfidenzintervall.'),
+        new_code_cell('''\
+rounds = pd.DataFrame(elo_progress(elo.set_index('entrant')['elo']))
+if rounds.empty:
+    print('Keine elite_round_N.json im Pool (zuerst Notebook 04 oder train_elite.py ausführen).')
+else:
+    ci = elo.set_index('entrant').loc[[f'elite_round_{r}' for r in rounds['round']]]
+    display(rounds.assign(ci_lo=ci['ci_lo'].values, ci_hi=ci['ci_hi'].values).round(0))
+    fig, ax = plt.subplots(figsize=(7, 3.8))
+    ax.plot(rounds['round'], rounds['elo'], marker='o', label='Elite-Runde')
+    ax.fill_between(rounds['round'], ci['ci_lo'].values, ci['ci_hi'].values, alpha=0.25, label='95-%-Intervall')
+    ax.axhline(1000, color='gray', linestyle='--', label='Soldat')
+    ax.set_xlabel('Trainingsrunde')
+    ax.set_ylabel('ELO')
+    ax.set_title('ELO je Trainingsrunde')
+    ax.legend()
+    plt.show()'''),
+        new_markdown_cell('''\
+## Generalisierung: unbekannte Karten und Gegner (Überanpassung prüfen)
+
+Ein Modell, das nur die Trainingssituationen auswendig kann, bricht in neuen Lagen ein (**Überanpassung**, *Overfitting*).
+Jede Partie hat schon eine Zufallskarte; hier kommen ungewohnte Bedingungen dazu, alle mit Seeds ab 20000, die nie im Training vorkamen:
+
+| Szenario | Karte | Gegner |
+|---|---|---|
+| `standard` | normale Zufallskarte | Soldat (Vergleichswert) |
+| `open` | keine inneren Wände | Soldat |
+| `dense` | doppelt so viele Hindernisse | Soldat |
+| `vs_camper` | normal | **Camper**: steht, dreht sich zum Gegner, schießt bei Sichtlinie |
+| `vs_random` | normal | **Zufall**: gleichverteilte Zufallsaktion |
+
+Camper und Zufall gibt es nur hier im Simulator, nie im Training oder in der Lobby. Verglichen wird jeweils mit `standard`:
+Ein kleiner Abfall ist normal, ein Einbruch um 20 Prozentpunkte oder mehr deutet auf Überanpassung hin. Der Soldat (Regeln) dient als Referenz. Je Szenario und Teilnehmer gibt es nur wenige Partien (Seeds × 2 Startplätze); kleine Unterschiede sind deshalb Zufall.'''),
+        new_code_cell('''\
+from tankml.evaluate import GENERALIZATION_SCENARIOS, generalization
+
+gen = cached_csv('generalization.csv')
+if gen is None:
+    gen_entrants = {'soldier': {'policy': 'rules', 'level': 'soldier'}}
+    gen_entrants.update({k: v for k, v in entrants.items() if k in ('mirror', 'elite')})
+    GEN_SEEDS, GEN_SECONDS = ([1], 10) if QUICK else (range(1, 6), 60)
+    with SimulatorPool(WORKERS) as pool:
+        gen = generalization(pool, gen_entrants, GEN_SEEDS, seconds=GEN_SECONDS, models_dir=MODELS_DIR)
+    gen.to_csv(MODELS_DIR / 'generalization.csv', index=False)
+order = [sc for sc, _, _ in GENERALIZATION_SCENARIOS]
+win = gen.pivot(index='scenario', columns='entrant', values='win_rate').reindex(order)
+delta = win - win.loc['standard']
+print('Siegquote je Szenario:')
+display(win.round(2))
+print('Abweichung zu standard (Prozentpunkte / 100):')
+display(delta.round(2))
+if gen['fallbacks'].sum():
+    print(f'Hinweis: {int(gen["fallbacks"].sum())} Partien fielen auf Standarddichte zurück (Karte nicht erzeugbar).')
+ax = win.plot.bar(figsize=(9, 3.8), rot=0)
+ax.set_ylim(0, 1)
+ax.set_ylabel('Siegquote')
+ax.set_title('Generalisierung: Siegquote je Szenario')
+plt.tight_layout()
+plt.show()
+for name in win.columns:
+    worst = delta[name].drop('standard').idxmin()
+    drop = max(-delta.loc[worst, name], 0.0) + 0.0
+    if name == 'soldier':
+        print(f'soldier: Referenz (Regel-Bot, nichts gelernt); größter Abfall {drop:.0%} in {worst}.')
+    elif drop >= 0.2:
+        print(f'{name}: deutlicher Einbruch in {worst} ({drop:.0%} weniger als standard) – Hinweis auf Überanpassung.')
+    else:
+        print(f'{name}: kein deutlicher Einbruch (größter Abfall {drop:.0%} in {worst}) – verallgemeinert ordentlich.')'''),
         new_markdown_cell('## Besitzer gegen die Stufen\n\n'
                           '`owner_vs_levels` berechnet das Verhältnis Abschüsse zu Toden (K/D) des Besitzers gegen Bots je Stufe aus den Aufnahmen. '
                           'K/D über 1 heißt: der Besitzer ist überlegen. Mit zunehmender Zahl Partien zeigt sich, ob die Stufen für den Besitzer schwer genug sind.'),
@@ -644,14 +1054,23 @@ else:
     ax.legend()
     plt.xticks(rotation=45)
     plt.show()'''),
-        new_markdown_cell('## Abgleich mit den Erfolgskriterien\n\n`build_progress` fasst alles zusammen und prüft die Kriterien aus Notebook 01; `write_progress` schreibt `progress.json` für die Fortschrittsseite des Spiels.'),
+        new_markdown_cell('## Abgleich mit den Erfolgskriterien\n\n`build_progress` fasst alles zusammen und prüft die Kriterien aus Notebook 01; `write_progress` schreibt `progress.json` für die Fortschrittsseite des Spiels. '
+                          'Das Spiegel-Kriterium ist über die Genauigkeit festgelegt; weil die Genauigkeit bei ungleich verteilten Aktionen täuschen kann, '
+                          'wird **zusätzlich der Macro-F1** berichtet (aus `mirror_metrics.json`). Für den Elite steht neben den Siegquoten die ELO-Zahl.'),
         new_code_cell('''\
 from tankml.evaluate import build_progress, write_progress
 
-progress = build_progress(recs, OWNER_NAME, table, MODELS_DIR)
+progress = build_progress(recs, OWNER_NAME, table, MODELS_DIR, elo=elo)
 crit = progress['criteria']
-acc = progress['mirror']['accuracy']
+mir = progress['mirror']
+acc = mir['accuracy']
 print(f'Mirror: Genauigkeit {acc:.1%} gegen Ziel {crit["mirrorTarget"]:.0%} -> {"erreicht" if crit["mirrorMet"] else "NICHT erreicht"}')
+if mir['macroF1'] is not None:
+    cv_txt = f', Kreuzvalidierung {mir["cvMacroF1"][0]:.3f} ± {mir["cvMacroF1"][1]:.3f}' if mir['cvMacroF1'] else ''
+    print(f'        zusätzlich Macro-F1 {mir["macroF1"]:.3f} (Test{cv_txt}), F1 Feuern {mir["fireF1"]:.3f}')
+elo_s = elo.set_index('entrant')['elo']
+if 'elite' in elo_s:
+    print(f'Elite: ELO {elo_s["elite"]:.0f} (Soldat 1000' + (f', Spiegel {elo_s["mirror"]:.0f}' if 'mirror' in elo_s else '') + ')')
 elite_row = next((w for w in progress['winRates'] if w['entrant'] == 'elite'), None)
 if elite_row:
     print(f'Elite: gegen Soldat {elite_row["vsSoldier"]:.0%}, gegen Mirror {elite_row["vsMirror"]:.0%} '
@@ -665,8 +1084,10 @@ if DEMO:
 
 * Die Kriterien sind **Ziele**. Wird ein Ziel verfehlt, steht das hier so drin; wir passen weder die Testdaten noch die Schwelle nachträglich an.
 * **Mirror:** Wichtig ist der Abstand zur Basislinie, nicht allein die Prozentzahl. Wenige eigene Partien bedeuten wenige Testpartien und damit eine unsichere Schätzung.
-* **Elite:** Mit nur wenigen Spielen je Paar sind die Konfidenzintervalle breit. Überlappen sie sich, darf man nicht behaupten, einer sei besser. Mehr Runden (`train_elite.py`) und mehr Turnierspiele (`evaluate.py`) verbessern beides.
-* Grenzen: Die Fitness wird nur gegen drei Gegner gemessen (Überanpassung an sie ist möglich), und menschliches Verhalten enthält Zufall, den kein Modell vorhersagen kann.'''),
+* **Mirror:** Neben der Genauigkeit zählt der **Macro-F1**: Er zeigt, ob auch seltene Aktionen (z. B. Feuern) getroffen werden. Ein F1 Feuern nahe 0 heißt: Wann der Besitzer schießt, ist aus den Merkmalen kaum vorhersagbar.
+* **Elite:** Mit nur wenigen Spielen je Paar sind die Konfidenzintervalle breit. Überlappen sie sich, darf man nicht behaupten, einer sei besser. Die **ELO-Kurve je Runde** zeigt den Fortschritt gegen einen festen Pool. Mehr Runden (`train_elite.py`) und mehr Turnierspiele (`evaluate.py`) verbessern beides.
+* **Generalisierung:** Bricht die Siegquote auf offenen oder dichten Karten oder gegen Camper/Zufall stark ein, hat das Modell Eigenheiten der Trainingssituation gelernt (Überanpassung).
+* Grenzen: Das Selbstspiel misst nur gegen wenige Gegner, und menschliches Verhalten enthält Zufall, den kein Modell vorhersagen kann.'''),
     ]
     save('05_evaluation.ipynb', c)
 
@@ -676,11 +1097,13 @@ if DEMO:
 def nb06():
     c = standard_start('# Phase 6: Bereitstellung (Deployment)',
                        'Die Modelle sind trainiert und bewertet. Jetzt prüfen wir, dass das Spiel sie tatsächlich laden und ausführen kann, '
-                       'und beschreiben, wie man gegen die Stufen spielt.')
+                       '**schnell genug** für Echtzeit ist (Inferenzzeit) und beschreiben, wie man gegen die Stufen spielt.')
     c += [
         new_markdown_cell('## Export\n\nIn Notebook 04 hat `export_mlp` die Modelle als JSON geschrieben (`mirror.json`, `elite.json`). Das Format `tank-mlp` enthält die Merkmalsnamen, '
                           'Mittelwert und Standardabweichung (für die Skalierung), alle Schichten mit Gewichten (`W`), Biases (`b`) und Aktivierung sowie Metadaten. '
-                          'Das Spiel braucht daher keinen Python-Code und keine Bibliothek, nur eine Matrixmultiplikation je Schicht.'),
+                          'Das Spiel braucht daher keinen Python-Code und keine Bibliothek, nur eine Matrixmultiplikation je Schicht.\n\n'
+                          'Zum Format gehört `meta.hyperparams`: die Hyperparameter, mit denen das Modell trainiert wurde (aus `tankml/config.py`; '
+                          'beim Elite zusätzlich `selfplay`). Das Spiel ignoriert sie, für die Nachvollziehbarkeit sind sie Gold wert.'),
         new_code_cell('''\
 from tankml.export import load_exported
 
@@ -691,7 +1114,12 @@ for name in ('mirror', 'elite'):
         continue
     m = load_exported(path)
     shape = ' -> '.join([str(len(m['features']))] + [str(len(L['b'])) for L in m['layers']])
-    print(f'{name:7s} {path.stat().st_size / 1024:6.0f} KB, Schichten {shape}, Merkmalsversion {m["featuresVersion"]}')'''),
+    print(f'{name:7s} {path.stat().st_size / 1024:6.0f} KB, Schichten {shape}, Merkmalsversion {m["featuresVersion"]}')
+    hp = dict((m.get('meta') or {}).get('hyperparams') or {})
+    selfplay_hp = hp.pop('selfplay', None)
+    print(f'        meta.hyperparams: {hp if hp else "(keine – älteres Modell)"}')
+    if selfplay_hp:
+        print(f'        meta.hyperparams.selfplay: {selfplay_hp}')'''),
         new_markdown_cell('## Prüfung 1: Passen Modell und Spiel zusammen?\n\n'
                           'Das Modell ist nur gültig, wenn es dieselben Merkmale erwartet, die das Spiel liefert. Die Aufnahmen enthalten die Merkmalsliste des Spiels (Kopfzeile).'),
         new_code_cell('''\
@@ -732,12 +1160,58 @@ assert 'mirror' in levels, 'mirror.json wurde vom Server nicht akzeptiert'
 if not (MODELS_DIR / 'elite.json').is_file():
     print('(elite.json fehlt, deshalb keine Stufe "elite")')'''),
         new_markdown_cell('''\
+## Prüfung 4: Inferenzzeit – ist das Netz echtzeitfähig?
+
+Der Server simuliert mit 60 Schritten pro Sekunde, ein Tick hat also **16,7 ms**. Ein Bot entscheidet alle 6 Ticks, das
+**Budget je Entscheidung ist 100 ms**. Damit mehrere Bots und die Spielphysik in einen Tick passen, sollte eine Entscheidung nur einen
+winzigen Bruchteil davon brauchen.
+
+`server/bench/inference.js --json` misst im Node-Server je Entscheidung die ganze Kette: Sicht aufbauen, Merkmale berechnen und
+`policy.decide` (beim MLP: Skalieren, Vorwärtsdurchlauf, Aktion ziehen), an Zuständen einer echten Headless-Partie. Berichtet werden Mittelwert,
+Median (p50), 99-%-Quantil (p99) und Maximum in Mikrosekunden (µs; 1 ms = 1000 µs). Gemessen werden die Modelle in `models/` des Projekts
+(so wie der Server sie lädt). **Adaptiv** wird mit gleichbleibender Spielstatistik gemessen und bleibt deshalb auf der **Soldat-Stufe**.
+Kurz auch per `npm run bench`.'''),
+        new_code_cell('''\
+import json
+import subprocess
+
+DECISIONS = 300 if QUICK else 3000
+cmd = ['node', str(config.REPO_ROOT / 'server' / 'bench' / 'inference.js'), '--decisions', str(DECISIONS), '--json']
+bench = json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
+MODELS_DIR.mkdir(parents=True, exist_ok=True)
+(MODELS_DIR / 'inference.json').write_text(json.dumps(bench, indent=1), encoding='utf-8')
+NAMES = {'rules': 'Soldat (Regeln)', 'mirror': 'Spiegel (MLP)', 'elite': 'Elite (MLP)',
+         'adaptive': 'Adaptiv (gemessen auf Soldat-Stufe)'}
+budget_us, tick_us = bench['budgetMs'] * 1000, bench['tickMs'] * 1000
+inference = pd.DataFrame([{'Bot': NAMES.get(k, k), 'Mittel (µs)': v['meanUs'], 'p50 (µs)': v['p50Us'],
+                           'p99 (µs)': v['p99Us'], 'Max (µs)': v['maxUs'],
+                           'Anteil am Budget 100 ms (p99)': f'{v["p99Us"] / budget_us:.3%}',
+                           'Anteil an einem Tick 16,7 ms (p99)': f'{v["p99Us"] / tick_us:.2%}'}
+                          for k, v in bench['policies'].items()]).set_index('Bot')
+print(f'{bench["decisions"]} Entscheidungen je Bot; davon Merkmale berechnen im Mittel {bench["featuresMeanUs"]} µs')
+display(inference)
+fig, ax = plt.subplots(figsize=(8, 3.4))
+x = np.arange(len(inference))
+ax.bar(x - 0.2, inference['Mittel (µs)'], 0.4, label='Mittel')
+ax.bar(x + 0.2, inference['p99 (µs)'], 0.4, label='p99')
+ax.set_xticks(x)
+ax.set_xticklabels(inference.index, rotation=15, ha='right')
+ax.set_ylabel('Mikrosekunden je Entscheidung')
+ax.set_title('Inferenzzeit je Entscheidung (Budget: 100 000 µs)')
+ax.legend()
+plt.tight_layout()
+plt.show()
+worst = max(v['p99Us'] for v in bench['policies'].values())
+bots_per_tick = int(tick_us // max(worst, 1e-9))
+print(f'Langsamste Entscheidung (p99): {worst:.0f} µs = {worst / budget_us:.3%} des Budgets. '
+      f'In einen einzigen Tick (16,7 ms) passten rechnerisch über {bots_per_tick} solcher Entscheidungen -> echtzeitfähig.')'''),
+        new_markdown_cell('''\
 ## Einsatz im Spiel
 
 1. Die Dateien liegen im Ordner `models/` im Projekt (bei eigenen Daten schreibt Notebook 04 direkt dorthin; im Demo-Modus nicht, damit nichts überschrieben wird).
 2. Server starten: `npm start`, dann im Browser die Lobby öffnen.
 3. In der Lobby einen Bot hinzufügen und die Stufe wählen: **Rookie**, **Soldat**, **Mirror** (dein Stil), **Elite** (per Selbstspiel verbessert) oder **Adaptiv** (passt sich dir an).
-4. Nach jedem Spieltag liegen neue Aufnahmen in `data/recordings/`. Mit `python ml/scripts/train_mirror.py` und `python ml/scripts/train_elite.py` (oder diesen Notebooks) trainiert man neu, `python ml/scripts/evaluate.py` aktualisiert `models/progress.json`; die Seite `/progress.html` zeigt den Fortschritt.
+4. Nach jedem Spieltag liegen neue Aufnahmen in `data/recordings/`. Mit `python ml/scripts/train_mirror.py --tune --cv` und `python ml/scripts/train_elite.py` (oder diesen Notebooks) trainiert man neu, `python ml/scripts/evaluate.py` aktualisiert `models/progress.json`; die Seite `/progress.html` zeigt den Fortschritt.
 
 ## Ausblick und Grenzen
 

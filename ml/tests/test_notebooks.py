@@ -47,7 +47,32 @@ def test_notebooks_run_in_quick_mode(env_dirs, monkeypatch):
         nb = nbformat.read(NB_DIR / f'{name}.ipynb', as_version=4)
         ExecutePreprocessor(timeout=600, kernel_name='python3').preprocess(nb, {'metadata': {'path': str(NB_DIR)}})
     assert (models / 'mirror.json').is_file() and (models / 'progress.json').is_file()
-    assert json.loads((models / 'progress.json').read_text(encoding='utf-8'))['winRates']
+    progress = json.loads((models / 'progress.json').read_text(encoding='utf-8'))
+    assert progress['winRates']
+    assert progress['mirror']['macroF1'] is not None, '04 schreibt mirror_metrics.json, 05 liest sie'
+    assert progress['elo']['ratings'] and any(r['entrant'] == 'adaptive' for r in progress['elo']['ratings'])
+    metrics = json.loads((models / 'mirror_metrics.json').read_text(encoding='utf-8'))
+    assert metrics['test']['macro_f1'] is not None and metrics['cv']['macro_f1']
+    for name in ('learning_curve.csv', 'elo.csv', 'generalization.csv', 'inference.json'):
+        assert (models / name).is_file(), f'{name} fehlt'
+    for name in ('mirror.json', 'elite.json'):   # ohne übernommene Runde ist der Elite noch der Mirror
+        assert 'hyperparams' in json.loads((models / name).read_text(encoding='utf-8'))['meta']
+
+
+SECTIONS = {
+    '04_modeling': ['Macro-F1', 'Precision', 'Konfusionsmatrix', 'Hyperparameter-Suche', 'Ablation', 'Lernkurve',
+                    'hyperparams', 'Kreuzvalidierung'],
+    '05_evaluation': ['ELO', 'Konfidenzintervall', 'Adaptiv', 'Generalisierung', 'Überanpassung', 'Macro-F1'],
+    '06_deployment': ['Inferenz', 'inference.js', '16,7 ms', 'hyperparams'],
+}
+
+
+@pytest.mark.parametrize('name', list(SECTIONS))
+def test_notebooks_cover_quality_criteria(name):
+    nb = nbformat.read(NB_DIR / f'{name}.ipynb', as_version=4)
+    text = '\n'.join(c.source for c in nb.cells)
+    missing = [k for k in SECTIONS[name] if k not in text]
+    assert not missing, f'{name}: fehlende Abschnitte {missing}'
 
 
 def _snapshot(*dirs):
