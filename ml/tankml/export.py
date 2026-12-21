@@ -9,8 +9,20 @@ from .config import ACTION_COUNT, FEATURES_VERSION
 MISSING_ACTION_BIAS = -30.0
 
 
-def export_mlp(clf, features, mean, std, path, meta=None, features_version=FEATURES_VERSION):
-    """Schreibt das Modell nach `path` und gibt das Dict zurück."""
+def _jsonable(v):
+    if isinstance(v, dict):
+        return {str(k): _jsonable(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_jsonable(x) for x in v]
+    if isinstance(v, np.generic):
+        return v.item()
+    return v
+
+
+def export_mlp(clf, features, mean, std, path, meta=None, features_version=FEATURES_VERSION, hyperparams=None):
+    """Schreibt das Modell nach `path` und gibt das Dict zurück.
+
+    ``meta['hyperparams']``: `hyperparams`, sonst die von ``train_mlp`` verwendeten Werte (``clf.hyperparams_``)."""
     n_layers = len(clf.coefs_)
     layers = []
     for i, (W, b) in enumerate(zip(clf.coefs_, clf.intercepts_)):
@@ -26,6 +38,9 @@ def export_mlp(clf, features, mean, std, path, meta=None, features_version=FEATU
     model = {'format': 'tank-mlp', 'version': 1, 'featuresVersion': features_version,
              'features': list(features), 'mean': [float(v) for v in mean], 'std': [float(v) for v in std],
              'layers': layers, 'actions': ACTION_COUNT, 'meta': dict(meta or {})}
+    hp = hyperparams if hyperparams is not None else getattr(clf, 'hyperparams_', None)
+    if hp is not None:
+        model['meta']['hyperparams'] = _jsonable(hp)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(model), encoding='utf-8')
